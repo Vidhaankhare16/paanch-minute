@@ -40,7 +40,7 @@ export class Sea {
     const { canvas, ctx } = this, box = canvas.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
     if (!box.width) return;
     if (canvas.width !== Math.round(box.width * dpr) || canvas.height !== Math.round(box.height * dpr)) { canvas.width = Math.round(box.width * dpr); canvas.height = Math.round(box.height * dpr); }
-    this.w = box.width; this.homeCrest = box.width > 760 ? 0.72 : 0.62;
+    this.w = box.width; this.homeCrest = box.width > 900 ? 0.5 : 0.62;
     if (this.move && !this.held) {
       const m = this.move, p = Math.min(1, (now - m.at) / m.length), k = 0.5 - 0.5 * Math.cos(Math.PI * p);
       for (const key in m.to) this[key] = m.from[key] + (m.to[key] - m.from[key]) * k;

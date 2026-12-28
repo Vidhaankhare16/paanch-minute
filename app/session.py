@@ -73,7 +73,7 @@ async def _make_clips(lang: str, keys: list[str], shared: sarvam.Voice | None = 
 
 async def warm(lang: str) -> None:
     """Prepare the exercise cues while the caller is still answering the first questions."""
-    keys = ["go", *map(str, range(8)), "done", "resume", "hold", "release", "mid", "two_more", "emergency", "self_harm", "in", "out",
+    keys = ["fun_lead", "go", *map(str, range(8)), "done", "resume", "hold", "release", "mid", "two_more", "emergency", "self_harm", "in", "out",
             "pace_go", "pace_mid", "pace_end", "hold_leg", *(f"surf{i}" for i in range(6))]
     voice = sarvam.Voice(lang, LANGUAGES[lang][2])
     try:
@@ -91,7 +91,8 @@ class Call:
         self.lang = lang if lang in LANGUAGES else DEFAULT_LANGUAGE
         self.profile = profile
         self.lines = LINES[self.lang]
-        self.state = State(has_recording=bool(profile.get("has_recording")), reason=profile.get("reason") or None)
+        self.state = State(has_recording=bool(profile.get("has_recording")), reason=profile.get("reason") or None,
+                           health=profile.get("health"), known_health=bool(profile.get("health")))
         self.voice = sarvam.Voice(self.lang, LANGUAGES[self.lang][2])
         self.ears = sarvam.Ears(self.lang)
         self.history: list[dict] = []
@@ -333,7 +334,7 @@ class Call:
             await self.finish(on_hold, partly=True)
         if state.mode != "steps":
             await self.emit("help", kind="emergency" if state.mode == "emergency" else "support" if state.asks.get("self_harm") else "listening")
-        await self.ears.patience(1100 if state.mode == "listening" or step.name in ("ask_reason", "ask_plan", "after_recording", "chat", "picture", "paused_stay") else 700)
+        await self.ears.patience(1100 if state.mode == "listening" or step.name in ("ask_reason", "ask_plan", "after_recording", "chat", "picture", "paused_stay", "fun") else 700)
         await self.take(step, heard_at)
 
     async def take(self, step: Step, heard_at: float | None = None):
@@ -343,12 +344,22 @@ class Call:
         if step.line and not step.goal:
             await self.say(self.lines[step.line], step.line, heard_at)
         elif step.goal:
+            writing = brain.reply(step, self.state, self.profile, self.lang, self.history, self.how_far())
+            if step.goal == brain.GOALS["fun"]:      # a story takes a moment to write, so she says "sure" while it is being written
+                writing = asyncio.create_task(writing)
+                self.tasks.add(writing)
+                writing.add_done_callback(self.tasks.discard)
+                await self.say(self.lines["fun_lead"], "fun_lead", heard_at)
+                heard_at = None
             try:
-                text = await brain.reply(step, self.state, self.profile, self.lang, self.history, self.how_far())
+                text = await writing
             except Exception as exc:
                 log.warning("reply failed: %r", exc)
                 text = ""
-            if step.line:       # a reaction in the model's words, then the question in ours
+            if step.name == "fun":
+                self.state.riddle = text.endswith("?")      # then their answer comes first, not our next question
+                text = f"{text or self.lines['sorry']} {self.lines[step.line] if step.line and text and not self.state.riddle else ''}".strip()
+            elif step.line:     # a reaction in the model's words, then the question in ours
                 text = brain.before_line(text, self.lines[step.line], 1 if step.line == "health" else 2)
             await self.say(text or self.lines["sorry"], None, heard_at)
         if step.then:
@@ -562,13 +573,13 @@ class Call:
     async def run(self):
         started = time.monotonic()
         try:
-            await asyncio.gather(self.voice.open(), self.ears.open())
+            _, _, greeting = await asyncio.gather(self.voice.open(), self.ears.open(), brain.hello(self.profile, self.lang))
             await self.emit("live", language=self.lang)
             self.spawn(self.read_socket())
             self.spawn(self.listen())
             self.spawn(sarvam.wake())
             self.spawn(warm(self.lang))
-            self.turn = self.spawn(self.say(self.lines["greet_back" if self.profile.get("calls") else "greet"]))
+            self.turn = self.spawn(self.say(greeting))
             self.spawn(self.watch_silence())
             try:
                 await asyncio.wait_for(self.over.wait(), MAX_CALL_SECONDS)

@@ -1,11 +1,14 @@
 """The call policy is plain code, so the safety rules can be tested without calling any API."""
 import asyncio
+import json
+import re
 
 import pytest
 
-from app.brain import (_EMERGENCY, _SELF_HARM, BACKCHANNEL, before_line, brief, FEELING, GOALS, PERSONA, State, absorb, clean, fits, neutral,
+from app.brain import (hello, _EMERGENCY, _SELF_HARM, BACKCHANNEL, before_line, brief, FEELING, GOALS, PERSONA, State, absorb, clean, fits, neutral,
                        new_words, next_step, pick)
-from app import sarvam
+from app import memory, sarvam
+from app.fun import JOKES, STORIES
 from app.brain import Step, reply, understand
 from app.lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES, LINES
 
@@ -29,10 +32,9 @@ def on_hold(**kw):
 
 # ---------------------------------------------------------------- the shape of a call
 
-def test_a_call_listens_first_then_asks_permission_then_health():
+def test_a_call_gets_to_an_offer_quickly_and_asks_permission_then_health():
     s = State()
-    assert turn(s, trigger="after lunch").name == "ask_feeling"
-    assert turn(s, feeling="strong").name == "ask_place"
+    assert turn(s, trigger="after lunch").name == "ask_place"
     assert turn(s, place="home").name == "suggest"
     assert turn(s, answer="yes").name == "ask_health"
     step = turn(s, health="fine", answer="no")
@@ -47,7 +49,155 @@ def test_what_they_already_said_is_not_asked_again():
 def test_the_opening_is_never_an_interrogation():
     s = State()
     names = [turn(s, asked_or_shared=True).name for _ in range(3)]
-    assert names == ["ask_feeling", "ask_place", "suggest"]
+    assert names == ["ask_place", "suggest", "suggest"]
+
+
+def test_answering_the_greeting_leads_straight_to_an_offer():
+    """The greeting asks where they are, so the first reply already offers something to do."""
+    for code in LANGUAGES:
+        assert LINES[code]["greet"].endswith(LINES[code]["where"]) and LINES[code]["greet_back"].endswith(LINES[code]["where"])
+    s = State()
+    assert turn(s, place="home", feeling="strong").name == "suggest" and ACTIVITIES[s.activity]["body"]
+
+
+def test_someone_without_a_craving_is_not_pushed():
+    assert turn(State(), feeling="gone").name == "chat"
+
+
+# ---------------------------------------------------------------- jokes and stories
+
+def test_a_joke_is_always_granted_and_then_leads_back_to_moving():
+    s = State()
+    for _ in range(4):
+        step = turn(s, wants="fun")
+        assert step.name == "fun" and step.line == "fun_next"
+    assert turn(s, wants="move").name == "ask_place"
+    assert turn(s, place="home").name == "suggest"
+
+
+def test_a_joke_in_the_middle_keeps_the_exercise_on_hold():
+    s = on_hold()
+    assert turn(s, wants="fun").line == "carry" and s.paused
+    assert turn(s, answer="yes").then == "resume"
+
+
+def test_a_riddle_is_answered_before_anything_else():
+    s = State(step="fun", riddle=True)
+    step = turn(s, asked_or_shared=True)
+    assert step.goal == GOALS["fun_answer"] and step.line == "fun_next" and not s.riddle
+    assert turn(s, wants="move").name == "ask_place"
+
+
+def test_no_to_another_joke_means_let_us_move():
+    s = State(step="fun", place="home")
+    assert turn(s, answer="no").name == "suggest"
+
+
+def test_an_offer_made_blind_is_changed_once_the_place_is_known():
+    s = State(asks={"place": 1})
+    turn(s, wants="move")
+    assert s.activity == "palm_press"
+    turn(s, place="home")
+    assert s.activity == "chair_squats"
+
+
+def test_no_joke_replaces_the_safety_steps():
+    assert turn(State(), wants="fun", medical_emergency=True).name == "emergency"
+    s = State()
+    turn(s, self_harm=True)
+    assert turn(s, wants="fun").name == "listen"
+
+
+def test_asking_for_a_chai_is_not_asking_for_a_joke(monkeypatch):
+    async def model(*_, **__):
+        return json.dumps({"wants": "fun"})
+    monkeypatch.setattr(sarvam, "chat", model)
+    assert asyncio.run(understand("Can I just have a chai instead?", "Want to walk?"))["wants"] is None
+    assert asyncio.run(understand("चाय पी लूँ क्या?", "Want to walk?"))["wants"] is None
+    assert asyncio.run(understand("Tell me a joke about chai", "Want to walk?"))["wants"] == "fun"
+    assert asyncio.run(understand("Sing me something", "Want to walk?"))["wants"] == "fun"
+
+
+def test_a_plan_for_next_time_is_not_a_wish_to_move_now():
+    s = State(step="ask_plan", place="home", health="fine", done=["chair_squats"], tried=["chair_squats"], change="easier", settled=True, asks={"reason": 1, "plan": 1})
+    assert turn(s, plan="walk after lunch", wants="move", asked_or_shared=True).name == "open_end"
+
+
+def test_a_joke_is_not_cut_short_and_the_next_one_is_different(monkeypatch):
+    asked = []
+    async def model(messages, **_):
+        asked.append(messages[0]["content"])
+        return "One? Two? " + "And then he walked on. " * 12
+    monkeypatch.setattr(sarvam, "chat", model)
+    s = State()
+    first = asyncio.run(reply(Step("fun", GOALS["fun"]), s, {}, "en-IN", []))
+    asyncio.run(reply(Step("fun", GOALS["fun"]), s, {}, "en-IN", []))
+    assert first.count("?") == 2 and len(first.split()) > 50
+    used = [next(j for j in JOKES if j in a) for a in asked]
+    assert used[0] != used[1]
+
+
+def test_jokes_and_stories_carry_no_triggers():
+    for text in JOKES + STORIES:
+        assert not re.search(r"\b(tea|chai|coffee|beer|whisky|wine|alcohol|smok\w*|cigar\w*|bidi|paan|tobacco)\b", text, re.I), text
+
+
+# ---------------------------------------------------------------- memory
+
+def test_a_health_answer_from_before_is_not_asked_again():
+    s = State(health="fine", known_health=True)
+    assert turn(s, place="home").name == "suggest"
+    assert turn(s, answer="yes").name == "set_up"
+    said = asyncio.run(reply(Step("set_up", GOALS["set_up"]), s, {}, "en-IN", []))
+    assert LINES["en-IN"]["care"] in said
+
+
+def test_a_remembered_problem_means_nothing_physical_and_she_says_she_remembers():
+    s = State(health="problem", known_health=True)
+    step = turn(s, place="home")
+    assert step.goal == GOALS["suggest_known"] and not ACTIVITIES[s.activity]["body"]
+    for _ in range(8):
+        turn(s, answer="no", wants="move", health="fine")
+        assert not ACTIVITIES[s.activity]["body"]
+
+
+def test_the_greeting_uses_what_she_remembers_and_ends_with_the_question(monkeypatch):
+    async def model(messages, **_):
+        assert "Daughter Anu has exams" in messages[0]["content"]
+        return "Hi Meera, it's Asha. I hope Anu's exams went well. How are you?"
+    monkeypatch.setattr(sarvam, "chat", model)
+    said = asyncio.run(hello({"name": "Meera", "calls": 2, "notes": ["Daughter Anu has exams"]}, "en-IN"))
+    assert said == "Hi Meera, it's Asha. I hope Anu's exams went well. Where are you right now?"
+
+
+def test_the_greeting_never_waits_for_a_slow_model(monkeypatch):
+    async def broken(*_, **__):
+        raise RuntimeError
+    monkeypatch.setattr(sarvam, "chat", broken)
+    for code in LANGUAGES:
+        assert asyncio.run(hello({"calls": 2, "notes": ["x"]}, code)) == LINES[code]["greet_back"]
+        assert asyncio.run(hello({}, code)) == LINES[code]["greet"]
+    assert asyncio.run(hello({"name": "Meera"}, "en-IN")).startswith("Hi Meera, I'm Asha, your AI companion.")
+
+
+def test_notes_are_kept_short_and_never_hold_the_darkest_moments():
+    notes = memory.tidy_notes(["Works at a bank", "works at a bank", "Said they want to die", "x" * 500, 7, None] + [f"n{i}" for i in range(20)])
+    assert notes[0] == "Works at a bank" and len(notes) == memory.MOST and all(len(n) <= 140 for n in notes)
+    assert not any("die" in n for n in notes)
+
+
+def test_a_failed_or_empty_call_never_loses_the_old_notes(monkeypatch):
+    async def forgets(*_, **__):
+        return '{"notes": [], "health": null, "health_note": null}'
+    monkeypatch.setattr(sarvam, "chat", forgets)
+    said = [{"who": "caller", "text": "hello"}]
+    assert asyncio.run(memory.remember(["Works at a bank"], said))["notes"] == ["Works at a bank"]
+    assert asyncio.run(memory.remember(["Works at a bank"], []))["notes"] == ["Works at a bank"]
+
+
+def test_the_phone_agents_words_become_the_apps_activities():
+    assert memory.activities_in("chair squats and slow breathing") == ["chair_squats", "slow_breathing"]
+    assert memory.activities_in("wall push-ups") == ["wall_pushups"] and memory.activities_in("") == []
 
 
 def test_nothing_ever_asks_for_a_number():
@@ -276,7 +426,7 @@ def test_activities_fit_the_place():
     assert pick(State(place="office")) == "palm_press"
     assert pick(State(place="home"), "march") == "march"
     assert pick(State(place="office"), "march") != "march"
-    assert pick(State(place="home", mood="stressed")) == "slow_breathing"
+    assert pick(State(place="home", mood="stressed")) == "chair_squats" and pick(State(place="home", mood="tired")) == "slow_breathing"
     for place in ("home", "office", "outside", "travelling", None):
         for key in ACTIVITIES:
             if ACTIVITIES[key]["body"]:
@@ -385,3 +535,8 @@ def test_getting_into_position_never_depends_on_the_model(monkeypatch):
             first = asyncio.run(reply(Step("set_up", GOALS["set_up"]), State(activity=key), {}, lang, []))
             later = asyncio.run(reply(Step("set_up", GOALS["set_up"]), State(activity=key, done=["march"]), {}, lang, []))
             assert first.startswith(later) and len(first) > len(later) > 40
+
+
+@pytest.mark.parametrize("note", ["Expressed a lack of desire to live at times", "Talked about wanting to die", "Said life is pointless", "Feels hopeless lately", "Thought of ending it all"])
+def test_dark_moments_are_never_kept(note):
+    assert memory.tidy_notes([note, "Lives in Pune", "Loves living by the sea"]) == ["Lives in Pune", "Loves living by the sea"]

@@ -1,14 +1,14 @@
 # Paanch Minute (पाँच मिनट)
 
-**When a tobacco craving hits, call Asha. She listens, guides you through something that helps and tells you why, and stays for as long as you want to talk.**
+**When a tobacco craving hits, call Asha, or have her ring your phone. She finds out where you are, gets you through a short exercise that suits the place, live on the call, and remembers you the next time.**
 
 **Try it now: https://paanch-minute-822987556610.asia-south1.run.app** (no sign-up; if you can't speak, you can type)
 
 Built for the Sarvam Year-End Hackathon, "Hit the Gym" track.
 
-![Home page, chair squats, an exercise on hold, slow breathing, riding the wave, and the summary after a call](docs/screens.png)
+![Home page, the introduction, a call that opens with something Asha remembers, chair squats, an exercise on hold, slow breathing, and the summary after a call](docs/screens.png)
 
-India has about 267 million tobacco users. A craving usually fades within minutes, but it arrives when you are alone, stressed, or standing outside the shop with friends. Most quitting apps give you a tracker to fill in. Asha is a voice: one tap, she picks up, and you get through it together.
+India has about 267 million tobacco users. A craving usually fades within minutes, but it arrives when you are alone, stressed, or standing outside the shop with friends. Most quitting apps give you a tracker to fill in. Asha is a voice: one tap, she picks up, and you move through it together. A 13-second introduction on the first visit shows how.
 
 ## What a call is like
 
@@ -28,7 +28,9 @@ That is from a real test call on the live site, slightly shortened.
 - **She offers, with the reason, and you choose.** Say no, and she suggests something else or simply talks.
 - **Speak in the middle of an exercise and she stops**, answers you, and continues from the same count. Panting or counting along does not interrupt it.
 - **She plays your own voice back to you.** On a good day, you or your child record why you are quitting. When the craving loosens, you hear it.
-- **You leave with one small plan** for the next time that trigger comes. She asks about it when you call again.
+- **You leave with one small plan** for the next time that trigger comes.
+- **She remembers.** "Hello Meera, it's Asha. I remember you have an exam on Friday." Your reason, what helped, your plan and your health answer carry over between calls, in the browser and on the phone, so she never starts from scratch. You can see every note and remove it.
+- **Ask for a joke or a story and you get one.** Then she asks whether you feel like moving.
 
 ## Why these exercises
 
@@ -55,6 +57,8 @@ Asha's manner follows motivational interviewing, the way many tobacco counsellor
 | Decide | Plain Python, [`app/brain.py`](app/brain.py) | Picks the next step. It cannot be talked out of the safety rules |
 | Speak | Sarvam 105B Conversations, then Bulbul | Phrases that one step warmly, in the caller's language |
 
+**Memory without a database.** After a call, the model turns the transcript into at most ten short notes ([`app/memory.py`](app/memory.py)). They go back to the caller's browser and return with the next call. After a phone call, the app collects the transcript from Sarvam's analytics API and updates the same notes. Dark moments are never written down, and health goes into its own field, which the exercise rules read.
+
 **The beat is real.** Repetitions are timed by the server, not by a language model guessing at pauses, and the figure on screen moves with the count.
 
 **It is quick.** In eight test calls to the live site, the median time from the end of the caller's voice to the first sound of Asha's was about **1.35 seconds** (40 replies, slowest 2.4).
@@ -67,17 +71,17 @@ Asha's manner follows motivational interviewing, the way many tobacco counsellor
 | **Saaras v4**, REST | Turns the "why I am quitting" recording into words Asha can remember | [`/api/transcribe`](app/main.py) |
 | **Sarvam 105B Conversations** | Understands each turn, and phrases each reply | [`app/brain.py`](app/brain.py) |
 | **Bulbul v4 Flash**, streaming | Asha's voice in eight languages, plus the counting and breathing cues | [`Voice` in `app/sarvam.py`](app/sarvam.py) |
+| **Voice Agents** (Indus), Instant Outbound | Rings the caller's phone. Asha opens with a greeting written for that person, and the result comes back into the app | [`app/phone.py`](app/phone.py), [`agent/`](agent) |
 | **Sarvam Translate** | Live English captions, so family (or a judge) can follow a Tamil call | [`_translate` in `app/session.py`](app/session.py) |
 
-Written but not yet used on a real call: ringing the caller's phone through **Voice Agents** ([`app/phone.py`](app/phone.py), [`agent/`](agent)). It stays hidden in the app until it is set up.
 
 **Languages:** English (default), Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada. The page itself is in English and Hindi.
 
 ## Safety
 
-- Exercise starts only after a clear "nothing is wrong" to the health question. A dodge, a joke or "can I have a chai?" does not count.
+- Exercise starts only after a clear "nothing is wrong" to the health question, in this call, an earlier one or the form. A dodge, a joke or "can I have a chai?" does not count. When she relies on an earlier answer, she says to stop if anything hurts.
 - Any heart or blood pressure problem, surgery, pregnancy or pain means no exercise for the rest of the call, only breathing and talking.
-- Chest pain stops everything. Asha says a fixed line, the screen shows a 112 button, and exercise never resumes in that call.
+- Chest pain, an accident or an injury stops everything. Asha says a fixed line, the screen shows a 112 button, and exercise never resumes in that call.
 - How to get into position with a chair or a wall is fixed wording in every language, because a mistranslated "behind" is dangerous.
 - If someone sounds hopeless, the exercise is dropped and Asha listens. If they mention not wanting to live, she gives Tele-MANAS (14416) and does not hang up on silence.
 - No advice on medicine or nicotine doses; she points to a doctor or the National Tobacco Quitline (1800 11 2356).
@@ -87,7 +91,7 @@ These rules live in code and have tests that run without any API: [`tests/test_b
 
 ## Privacy
 
-There are no accounts and no database. Your settings, recording and call summaries stay in your browser, and "Delete everything" clears them. During a call, audio goes through this server to Sarvam and is not saved here. A recording is sent once to be turned into words.
+There are no accounts and no database. Your settings, recording, call summaries and what Asha remembers stay in your browser, and "Delete everything" clears them. During a call, audio goes through this server to Sarvam and is not saved here. After it, the transcript is sent once more to be turned into notes. A recording is sent once to be turned into words. If you ask for a call on your phone, Sarvam also gets your number and those notes, and keeps its own record of that call.
 
 ## Run it
 
@@ -104,6 +108,8 @@ cp .env.example .env                             # then add SARVAM_API_KEY
 
 Open http://localhost:8000 and tap **Call Asha**.
 
+**Phone calls** are optional. Create an agent in Sarvam Voice Agents from [`agent/instructions.md`](agent/instructions.md) and [`agent/greeting.txt`](agent/greeting.txt), add the text variable `about_caller`, commit a version, and fill in the `VA_` settings in `.env`. Calls need an access code, so that strangers cannot dial people with your credits.
+
 **Put it online.** The live site runs on Google Cloud Run in Mumbai, with the key in Secret Manager:
 
 ```bash
@@ -119,7 +125,7 @@ The service account that runs it needs the Secret Manager Secret Accessor role o
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest                    # rules, voice recovery and phone limits, no API needed
-python -m tests.live_understand     # 49 sample caller lines through the model
+python -m tests.live_understand     # 58 sample caller lines through the model
 python -m tests.live_call           # whole calls: a synthetic caller speaks, interrupts, panics (server must be running)
 ```
 
@@ -127,7 +133,7 @@ python -m tests.live_call           # whole calls: a synthetic caller speaks, in
 
 ## Known limits
 
-- It has been tested with synthetic callers, not yet with a group of people who are quitting.
+- It has been tested with synthetic callers and one real phone call, not yet with a group of people who are quitting.
 - The fixed lines in languages other than Hindi and English still need a native speaker's review. We checked the exercise instructions by translating them back.
 - Use a phone or laptop with echo cancellation, or earphones, so Asha does not hear herself.
 

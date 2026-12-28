@@ -14,7 +14,7 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("pm2." + k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem("pm2." + k, JSON.stringify(v)),
 };
-const NEW = { language: "en-IN", habit: "cigarettes", name: "", triggers: [], captions: true, reason: "", plan: "" };
+const NEW = { language: "en-IN", habit: "cigarettes", name: "", triggers: [], captions: true, reason: "", plan: "", notes: [], health: "", healthNote: "", healthAt: 0 };
 let me = { ...NEW, ...store.get("me", {}) };
 let calls = store.get("calls", []);
 let config = { languages: [], phone: false };
@@ -46,6 +46,8 @@ function paintWords() {
   document.documentElement.lang = ui;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
   $("type-text").placeholder = t.typeHere; $("type-text").setAttribute("aria-label", t.typeHere); $("plan").placeholder = t.planHint;
+  $("why").placeholder = t.whyHint; $("health-note").placeholder = t.healthHint; $("more").placeholder = t.moreHint;
+  $("health").replaceChildren(...Object.entries(t.healthOptions).map(([value, text]) => new Option(text, value)));
   $("triggers").replaceChildren(...STRINGS.en.triggerList.map((value, i) => {
     const label = document.createElement("label"), box = make("input", "", { type: "checkbox", value, checked: me.triggers.includes(value) });
     label.append(box, make("span", t.triggerList[i]));
@@ -68,7 +70,7 @@ function paintWords() {
 
 function show(screen) {
   document.body.dataset.screen = screen; scrollTo(0, 0);
-  if (screen === "home") { homeSea.start(); preview(shown); } else { homeSea.stop(); previewSea.stop(); previewFigure.hide(); }
+  if (screen === "home") { homeSea.start(); preview(shown); demo.start(); } else { homeSea.stop(); demo.stop(); previewSea.stop(); previewFigure.hide(); }
 }
 
 let toastTimer;
@@ -97,6 +99,29 @@ function preview(id, tapped) {
   if (id !== "picture") { next(); loop = setInterval(next, id === "slow_breathing" ? 4700 : 3000); }
 }
 
+// The handset in the hero plays a short example call on a loop, so the page shows what a call is before anyone reads.
+const demo = {
+  figure: new Figure($("demo-figure")), turn: 0,
+  async start() {
+    const mine = ++this.turn, calm = matchMedia("(prefers-reduced-motion: reduce)").matches, on = () => mine === this.turn;
+    this.figure.show("chair_squats");
+    const bars = [...$("demo-bars").children], say = (who, text) => { $("demo-line").dataset.who = who; $("demo-line").textContent = text; };
+    if (calm) { this.figure.hold(); $("demo-count").textContent = "3"; bars.forEach((b, i) => { b.className = i < 3 ? "on" : ""; }); say("asha", t.demoTalk[1][1]); return; }
+    let second = 41;
+    clearInterval(this.clock); this.clock = setInterval(() => { $("demo-time").textContent = clock(++second); }, 1000);
+    while (on()) {
+      let n = 0; second = 41; bars.forEach((b) => { b.className = ""; }); $("demo-count").textContent = ""; this.figure.rest();
+      for (const [who, text] of t.demoTalk) {
+        say(who === "count" ? "asha" : who, text);
+        if (who === "count") { n++; $("demo-count").textContent = n; this.figure.beat({ phase: "rep", n, of: 8, seconds: 2.6 }); bars[n - 1].className = "on"; }
+        await sleep(who === "count" ? 2600 : 2900);
+        if (!on()) return;
+      }
+    }
+  },
+  stop() { this.turn++; clearInterval(this.clock); this.figure.hide(); },
+};
+
 const eased = (c) => (c.change ? c.change === "easier" : !!c.after && (c.after <= 2 || (c.before && c.after < c.before)));
 
 function best() {
@@ -113,8 +138,75 @@ function usualHour() {
   return n >= 2 ? new Date(2020, 0, 1, hour).toLocaleTimeString("en-IN", { hour: "numeric" }) : null;
 }
 
+// What Asha is told at the start of every call, in the browser and on the phone. A clean bill of health is asked again after a month.
+const profile = () => ({
+  name: me.name, habit: me.habit, reason: me.reason, triggers: me.triggers, has_recording: !!recording, best: best(), calls: calls.length, last_plan: me.plan, notes: me.notes,
+  health: me.health === "problem" || (me.health && Date.now() - me.healthAt < 30 * 864e5) ? me.health : null, health_note: me.health === "problem" ? me.healthNote : "",
+  captions_in: me.captions && me.language !== "en-IN" ? "en-IN" : null,
+});
+
+function paintMemory() {
+  const items = [], add = (text, drop) => items.push([text, drop]);
+  if (me.reason) add(t.memFor(me.reason), () => { me.reason = ""; });
+  if (me.health) add(me.health === "fine" ? t.memFine : t.memHealth(me.healthNote || t.healthOptions.problem), () => { me.health = me.healthNote = ""; });
+  if (me.triggers.length) add(t.memTriggers(me.triggers.map((x) => t.triggerList[STRINGS.en.triggerList.indexOf(x)] ?? x).join(", ")), () => { me.triggers = []; });
+  if (me.plan) add(t.memPlan(me.plan), () => { me.plan = ""; });
+  me.notes.forEach((n) => add(n, () => { me.notes = me.notes.filter((x) => x !== n); }));
+  $("mem-text").textContent = items.length ? t.memHas : t.memEmpty;
+  $("mem-list").replaceChildren(...items.map(([text, drop]) => {
+    const li = document.createElement("li"), x = make("button", "×", { type: "button", onclick: () => { drop(); store.set("me", me); paintWords(); } });
+    x.setAttribute("aria-label", t.forget(text)); li.append(make("span", text), x);
+    return li;
+  }));
+}
+
+// After a call, its words become a few notes. They wait in `pending`, so closing the page too early loses nothing.
+let wipes = 0;
+function learn(r) {
+  if (Array.isArray(r.notes)) me.notes = r.notes.filter((n) => {       // a name belongs in its own field
+    const name = /^(?:name is|name:|goes by|call them|wants to be called) ([\p{L}\p{M}]+)\.?$/iu.exec(n)?.[1];
+    if (name && !me.name) me.name = name;
+    return !name;
+  });
+  if (r.health) Object.assign(me, { health: r.health, healthNote: r.health_note || "", healthAt: Date.now() });
+  store.set("me", me); paintMemory();
+}
+const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function remember() {
+  const turns = store.get("pending", null), mine = wipes;
+  if (!turns?.some((x) => x.who === "caller")) return store.set("pending", null);
+  try {
+    const res = await post("/api/remember", { notes: me.notes, turns });
+    if (!res.ok || mine !== wipes) return;
+    learn(await res.json()); store.set("pending", null); toast(t.memSaved);
+  } catch { /* kept for the next visit */ }
+}
+
+// A phone call happens away from this page, so its result is collected once Sarvam has it.
+let ringTimer;
+async function collectRings() {
+  clearTimeout(ringTimer);
+  const mine = wipes;
+  let rings = store.get("rings", []).filter((r) => Date.now() - r.at < 2.5 * 864e5);
+  for (const ring of rings) {
+    try {
+      const res = await post("/api/after-ring", { attempt: ring.attempt, notes: me.notes }), body = res.ok ? await res.json() : {};
+      if (mine !== wipes) return;
+      if (!body.ready) continue;
+      rings = rings.filter((r) => r !== ring); store.set("rings", rings);
+      const c = body.call;
+      if (!c.connected) { toast(t.ringMissed); continue; }
+      calls.push({ at: c.at ? Date.parse(c.at) : ring.at, seconds: c.seconds, change: c.change, before: null, after: null, did: Object.fromEntries(c.did.map((id) => [id, 1])), plan: c.plan, mode: "steps" });
+      store.set("calls", calls.slice(-500)); if (c.plan) me.plan = c.plan;
+      learn(body); paintHome(); $("ringer").close(); toast(t.memPhone);
+    } catch { /* tried again below */ }
+  }
+  store.set("rings", rings);
+  if (rings.length) ringTimer = setTimeout(collectRings, Date.now() - Math.max(...rings.map((r) => r.at)) < 40 * 60e3 ? 15e3 : 300e3);
+}
+
 function paintHome() {
-  $("ring").hidden = !config.phone;
+  $("ring").hidden = !config.phone; paintMemory();
   $("keep-text").textContent = recording ? (me.reason ? `“${me.reason}”` : t.keepHas) : t.keepEmpty;
   $("keep-text").classList.toggle("said", !!(recording && me.reason));
   $("keep-record").textContent = recording ? t.again : t.record;
@@ -199,7 +291,8 @@ const WATER = { breath: "breath", wave: "wave" };
 
 class LiveCall {
   async start() {
-    Object.assign(this, { line: 0, next: 0, sources: new Set(), muted: false, began: 0, closed: false, level: 0, feeling: {}, doing: null });
+    store.set("pending", null);
+    Object.assign(this, { turns: [], line: 0, next: 0, sources: new Set(), muted: false, began: 0, closed: false, level: 0, feeling: {}, doing: null });
     show("live"); this.stage("talk"); this.status("connecting"); sea.set("voice"); sea.start();
     for (const id of ["caption", "caption-translated", "you"]) $(id).textContent = "";
     $("timer").textContent = "0:00"; $("help").hidden = true; $("type").hidden = true;
@@ -218,10 +311,7 @@ class LiveCall {
     navigator.wakeLock?.request("screen").then((l) => { this.lock = l; }).catch(() => {});
     this.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/call`);
     this.ws.binaryType = "arraybuffer";
-    this.ws.onopen = () => this.ws.send(JSON.stringify({ type: "start", language: me.language, profile: {
-      name: me.name, habit: me.habit, reason: me.reason, triggers: me.triggers, has_recording: !!recording,
-      best: best(), calls: calls.length, last_plan: me.plan, captions_in: me.captions && me.language !== "en-IN" ? "en-IN" : null,
-    } }));
+    this.ws.onopen = () => this.ws.send(JSON.stringify({ type: "start", language: me.language, profile: profile() }));
     this.ws.onmessage = (e) => (typeof e.data === "string" ? this.event(JSON.parse(e.data)) : this.sound(e.data));
     this.ws.onclose = () => { if (!this.result) this.finish(null); };
     this.timer = setInterval(() => { if (this.began) $("timer").textContent = clock((Date.now() - this.began) / 1000); }, 250);
@@ -312,6 +402,7 @@ class LiveCall {
   }
 
   event(e) {
+    if (e.type === "line" || e.type === "heard") { this.turns.push({ who: e.type === "line" ? "asha" : "caller", text: e.text }); store.set("pending", this.turns.slice(-120)); }
     switch (e.type) {
       case "live": this.live = true; this.began = Date.now(); this.stopRing?.(); this.stopRing = null; this.status("listening"); break;
       case "line":
@@ -371,6 +462,7 @@ class LiveCall {
     const wasLive = this.live, seconds = this.began ? (Date.now() - this.began) / 1000 : 0;
     this.cleanup();
     if (!wasLive) { show("home"); toast(t.lost); return; }
+    remember();
     const f = this.feeling, c = { at: Date.now(), seconds: Math.round(e?.seconds ?? seconds), before: e?.before ?? f.before ?? null, after: e ? e.after : f.after ?? null, change: e ? e.change : f.change ?? null,
       did: e?.did ?? {}, trigger: e?.trigger ?? null, plan: e?.plan ?? null, mode: e?.mode ?? "steps", slipped: !!e?.slipped };
     if (e?.reason && !me.reason) me.reason = e.reason;
@@ -398,11 +490,11 @@ function showAfter(c) {
   $("after-title").textContent = listened ? t.endListen : good ? t.endEased : end ? t.endSame : t.endPlain;
   $("after-text").textContent = listened ? t.endListenText : t.talked(t.amount.seconds(c.seconds));
   const feel = $("after-feel"), level = (x) => 96 - x * 14, a = level(c.before || 3), b = c.after ? level(c.after) : c.change === "easier" ? Math.min(90, a + 26) : c.change === "harder" ? Math.max(20, a - 14) : a;
-  feel.hidden = listened || !c.before || !end;
+  feel.hidden = listened || !end;
   // Two points are known, how it felt at the start and at the end. The line between them is only a link.
   if (!feel.hidden) feel.innerHTML = `<svg viewBox="0 0 620 116" aria-hidden="true"><path d="M8 ${a}C220 ${a} 380 ${b} 612 ${b}V116H8Z" fill="var(--mist)"/><path d="M8 ${a}C220 ${a} 380 ${b} 612 ${b}" fill="none" stroke="var(--deep)" stroke-width="4" stroke-linecap="round"/><circle cx="12" cy="${a}" r="9" fill="var(--deep)"/><circle cx="608" cy="${b}" r="11" fill="var(--you)"/></svg><p><span></span></p><p><span></span></p>`;
-  if (!feel.hidden) feel.querySelectorAll("p").forEach((p, i) => { p.firstChild.textContent = i ? t.now : t.when; p.append(i ? end : t.feelings[c.before]); });
-  $("rate").hidden = listened || !c.before || !!end;
+  if (!feel.hidden) feel.querySelectorAll("p").forEach((p, i) => { p.firstChild.textContent = i ? t.now : t.when; p.append(i ? end : t.feelings[c.before] ?? ""); });
+  $("rate").hidden = listened || !!end;
   $("rate-buttons").replaceChildren(...[5, 4, 3, 2, 1].map((n) => make("button", t.feelings[n], { type: "button", onclick: () => { c.after = n; store.set("calls", calls.slice(-500)); showAfter(c); } })));
   const rows = [];
   if (!listened && c.trigger) rows.push([t.trigger, sentence(c.trigger)]);
@@ -432,15 +524,23 @@ $("share").onclick = async () => {
   try { if (navigator.share) await navigator.share({ text, url: location.origin }); else { await navigator.clipboard.writeText(`${text} ${location.origin}`); toast(t.copied); } } catch { /* closed by the user */ }
 };
 
-$("language").onchange = () => { me.language = $("language").value; store.set("me", me); paintWords(); };
-$("open-setup").onclick = () => { $("habit").value = me.habit; $("name").value = me.name; $("captions").checked = me.captions; $("setup").showModal(); };
+$("language").onchange = () => { me.language = $("language").value; store.set("me", me); paintWords(); demo.start(); };
+const openSetup = () => {
+  $("habit").value = me.habit; $("name").value = me.name; $("captions").checked = me.captions; $("why").value = me.reason; $("more").value = "";
+  $("health").value = me.health; $("health-note").value = me.healthNote; $("health-what").hidden = me.health !== "problem"; $("setup").showModal();
+};
+$("open-setup").onclick = $("mem-edit").onclick = openSetup;
+$("health").onchange = () => { $("health-what").hidden = $("health").value !== "problem"; };
 $("setup").onclose = () => {
   if ($("setup").returnValue !== "ok") return;
-  Object.assign(me, { habit: $("habit").value, name: $("name").value.trim(), captions: $("captions").checked, triggers: [...$("triggers").querySelectorAll("input:checked")].map((x) => x.value) });
-  store.set("me", me); $("setup").returnValue = "";
+  const why = $("why").value.trim(), more = $("more").value.split(/[\n.;।]+/).map((x) => x.trim()).filter(Boolean);
+  Object.assign(me, { reason: why, reasonTyped: why !== me.reason ? !!why : me.reasonTyped, health: $("health").value, healthNote: $("health").value === "problem" ? $("health-note").value.trim() : "", healthAt: Date.now(),
+    notes: [...more, ...me.notes.filter((n) => !more.includes(n))].slice(0, 10), habit: $("habit").value, name: $("name").value.trim(), captions: $("captions").checked, triggers: [...$("triggers").querySelectorAll("input:checked")].map((x) => x.value) });
+  store.set("me", me); $("setup").returnValue = ""; paintHome();
 };
 $("wipe").onclick = async () => {
-  await keepsake.drop().catch(() => {}); ["me", "calls"].forEach((k) => localStorage.removeItem("pm2." + k));
+  wipes++; clearTimeout(ringTimer);
+  await keepsake.drop().catch(() => {}); ["me", "calls", "pending", "rings"].forEach((k) => localStorage.removeItem("pm2." + k));
   recording = null; calls = []; me = { ...NEW, language: me.language };
   $("setup").close(); paintWords(); toast(t.wiped);
 };
@@ -462,31 +562,74 @@ $("rec-stop").onclick = async () => {
   const r = stopRecorder();
   if (!r) return;
   if (r.blocks.length < 15) return toast(t.recShort);
-  recording = wav(r.blocks); me.reason = ""; store.set("me", me);
+  recording = wav(r.blocks); if (!me.reasonTyped) me.reason = ""; store.set("me", me);
   await keepsake.save(recording); paintHome(); toast(t.recSaved);
   const form = new FormData(); form.append("file", recording, "reason.wav"); form.append("language", me.language);
-  try { const res = await fetch("/api/transcribe", { method: "POST", body: form }); if (res.ok) { me.reason = (await res.json()).text; store.set("me", me); paintHome(); } } catch { /* the recording itself still works */ }
+  try { const res = await fetch("/api/transcribe", { method: "POST", body: form }); if (res.ok && !me.reasonTyped) { me.reason = (await res.json()).text; store.set("me", me); paintHome(); } } catch { /* the recording itself still works */ }
 };
 $("keep-play").onclick = () => playRecording();
-$("keep-delete").onclick = async () => { await keepsake.drop(); recording = null; me.reason = ""; store.set("me", me); paintHome(); };
+$("keep-delete").onclick = async () => { await keepsake.drop(); recording = null; if (!me.reasonTyped) me.reason = ""; store.set("me", me); paintHome(); };
 
-$("ring").onclick = () => { $("ring-status").textContent = ""; $("ringer").showModal(); };
+$("ring").onclick = () => { $("ring-status").textContent = ""; $("ring-code").value ||= store.get("code", ""); $("ringer").showModal(); };
 $("ring-cancel").onclick = () => $("ringer").close();
 $("ring-form").onsubmit = async (e) => {
   e.preventDefault();
   $("ring-status").textContent = "…";
   try {
-    const res = await fetch("/api/ring", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ number: $("ring-number").value, code: $("ring-code").value, language: me.language, profile: me }) });
+    const code = $("ring-code").value.trim(), res = await post("/api/ring", { number: $("ring-number").value, code, language: me.language, profile: profile() });
     const body = await res.json();
+    if (res.ok) {
+      store.set("code", code); store.set("rings", [...store.get("rings", []), { attempt: body.attempt, at: Date.now() }]);
+      clearTimeout(ringTimer); ringTimer = setTimeout(collectRings, 45e3);
+    }
     $("ring-status").textContent = res.ok ? t.ringing : body.error || t.lost;
   } catch { $("ring-status").textContent = t.lost; }
 };
 
+// ------------------------------------------------------------------ the introduction: four scenes, under fifteen seconds
+
+const introSea = new Sea($("intro-sea"), { rest: 0.3 }), introFigure = new Figure($("intro-figure"));
+const intro = {
+  at: 0, auto: true,
+  open() { this.auto = !matchMedia("(prefers-reduced-motion: reduce)").matches; $("intro").showModal(); demo.stop(); introSea.start(); this.go(0); },
+  go(i) {
+    this.at = i; clearTimeout(this.timer); clearInterval(this.count); $("intro-stage").dataset.scene = i;
+    const last = i === t.intro.length - 1, length = 3600;
+    $("intro-title").textContent = i === 1 && !config.phone ? t.introWeb : t.intro[i][0]; $("intro-text").textContent = t.intro[i][1];
+    $("intro-bars").replaceChildren(...t.intro.map(([title], n) => {
+      const b = make("button", "", { type: "button", className: n < i ? "done" : n === i ? "now" : "", onclick: () => { this.auto = false; this.go(n); } });
+      b.setAttribute("aria-label", title); if (n === i) b.setAttribute("aria-current", "step"); b.style.setProperty("--time", this.auto && !last ? `${length}ms` : "0ms");
+      return b;
+    }));
+    $("intro-next").hidden = last; $("intro-call").hidden = $("intro-built").hidden = !last; $("intro-skip").textContent = last ? t.look : t.skipIntro;
+    introSea.set(i === 0 ? "wave" : "voice"); if (i === 0) introSea.wave(4, 2.6);
+    introFigure.hide(); $("intro-count").textContent = "";
+    if (i === 2) {
+      let n = 0; introFigure.show("chair_squats");
+      const beat = () => { n = n % 8 + 1; $("intro-count").textContent = n; introFigure.beat({ phase: "rep", n, of: 8, seconds: 1.75 }); };
+      beat(); if (this.auto) this.count = setInterval(beat, 1800);
+    }
+    $("intro-notes").replaceChildren(...t.introNotes.map((x) => make("li", x)));
+    if (this.auto && !last) this.timer = setTimeout(() => this.go(i + 1), length);
+  },
+};
+$("open-intro").onclick = () => intro.open();
+$("intro-next").onclick = () => { intro.auto = false; intro.go(intro.at + 1); };
+$("intro-skip").onclick = () => $("intro").close();
+$("intro-call").onclick = () => { $("intro").close(); $("call").click(); };
+$("intro").onclick = (e) => { if (e.target === $("intro")) $("intro").close(); };
+$("intro").onclose = () => { clearTimeout(intro.timer); clearInterval(intro.count); introSea.stop(); introFigure.hide(); store.set("intro", 1); if (document.body.dataset.screen === "home") demo.start(); };
+
 // ------------------------------------------------------------------ start
 
+// A link such as /?code=... carries the access code for phone calls, so a judge does not have to type it.
+const given = new URLSearchParams(location.search).get("code");
+if (given) { store.set("code", given.slice(0, 60)); history.replaceState(null, "", location.pathname); }
 paintWords(); show("home");
+if (!store.get("intro", 0)) intro.open();
 [config, recording] = await Promise.all([fetch("/api/config").then((r) => r.json()).catch(() => config), keepsake.load()]);
 $("language").replaceChildren(...config.languages.map((l) => new Option(l.own === l.name || innerWidth < 560 ? l.own : `${l.own} (${l.name})`, l.code)));
 $("language").value = me.language;
 paintWords();
 document.body.dataset.ready = "1";
+remember(); collectRings();

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from urllib.parse import urlparse
 
@@ -9,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketState
 
-from . import phone, sarvam
+from . import memory, phone, sarvam
 from .config import MAX_DAILY_CALL_MINUTES, PHONE_READY, ROOT, SARVAM_API_KEY
 from .lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES
 from .session import Call
@@ -17,14 +18,14 @@ from .session import Call
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 app = FastAPI(title="Paanch Minute", docs_url=None, redoc_url=None)
-usage = {"day": "", "seconds": 0, "live": 0, "notes": 0}
+usage = {"day": "", "seconds": 0, "live": 0, "notes": 0, "memories": 0}
 MAX_LIVE = 8
 
 
 def today() -> dict:
     day = time.strftime("%Y-%m-%d")
     if usage["day"] != day:
-        usage.update(day=day, seconds=0, notes=0)
+        usage.update(day=day, seconds=0, notes=0, memories=0)
     return usage
 
 
@@ -34,7 +35,7 @@ def tidy(profile) -> dict:
     text = lambda key, n: str(p.get(key) or "").replace("\n", " ").strip()[:n]
     triggers = p.get("triggers") if isinstance(p.get("triggers"), list) else []
     return {
-        "name": text("name", 40),
+        "name": re.sub(r"[^\w .'-]", "", text("name", 40)),
         "habit": text("habit", 40),
         "reason": text("reason", 240),
         "triggers": [str(t)[:40] for t in triggers[:8]],
@@ -42,6 +43,9 @@ def tidy(profile) -> dict:
         "best": p.get("best") if p.get("best") in ACTIVITIES else None,
         "calls": p.get("calls") if isinstance(p.get("calls"), int) and 0 <= p["calls"] < 100000 else 0,
         "last_plan": text("last_plan", 160),
+        "notes": memory.tidy_notes(p.get("notes")),
+        "health": p.get("health") if p.get("health") in ("fine", "problem") else None,
+        "health_note": text("health_note", 60),
         "captions_in": p.get("captions_in") if p.get("captions_in") in LANGUAGES else None,
     }
 
@@ -86,13 +90,56 @@ class RingRequest(BaseModel):
 @app.post("/api/ring")
 async def ring(req: RingRequest):
     try:
-        await phone.ring(req.number, req.code, tidy(req.profile), req.language if req.language in LANGUAGES else DEFAULT_LANGUAGE)
+        attempt = await phone.ring(req.number, req.code, tidy(req.profile), req.language if req.language in LANGUAGES else DEFAULT_LANGUAGE)
     except phone.RingError as exc:
         return JSONResponse({"error": str(exc)}, exc.status)
     except Exception as exc:
         sarvam.log.warning("ring failed: %r", exc)
         return JSONResponse({"error": "Could not reach the phone line. Use the call in the browser."}, 502)
-    return {"ok": True}
+    return {"ok": True, "attempt": attempt}
+
+
+async def updated_notes(notes, turns) -> dict:
+    """The memory after a call, or the old one if today's allowance is used up or the model fails."""
+    if today()["memories"] < 600:
+        usage["memories"] += 1
+        try:
+            return await memory.remember(notes, turns)
+        except Exception as exc:
+            sarvam.log.warning("remember failed: %r", exc)
+    raise HTTPException(503, "Try again later")
+
+
+class RememberRequest(BaseModel):
+    notes: list = []
+    turns: list = Field(default=[], max_length=600)
+
+
+@app.post("/api/remember")
+async def remember(req: RememberRequest):
+    """Turn a finished call into a few notes. They go back to the caller's browser; nothing is kept here."""
+    return await updated_notes(req.notes, req.turns)
+
+
+class AfterRingRequest(BaseModel):
+    attempt: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    notes: list = []
+
+
+@app.post("/api/after-ring")
+async def after_ring(req: AfterRingRequest):
+    """What came of a phone call, for the browser that asked for it. The attempt id is a secret only that browser has."""
+    if not PHONE_READY:
+        raise HTTPException(503, "Phone calls are not switched on here.")
+    try:
+        call = await phone.outcome(req.attempt)
+    except Exception as exc:
+        sarvam.log.warning("reading a phone call failed: %r", exc)
+        raise HTTPException(502, "Try again later") from exc
+    if call is None:
+        return {"ready": False}
+    turns = call.pop("turns")
+    return {"ready": True, "call": call, **(await updated_notes(req.notes, turns) if turns else {})}
 
 
 @app.websocket("/ws/call")

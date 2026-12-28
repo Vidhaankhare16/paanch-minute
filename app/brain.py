@@ -6,16 +6,20 @@ Every caller turn goes through three steps:
                    question, restart exercise after chest pain, and so on.
   3. reply():      the model phrases that one step, warmly, in the caller's language.
 
-The order of a call follows how tobacco counsellors work (motivational interviewing and brief
-craving support): listen first, reflect, ask permission, offer one thing and why it helps, do it
-together, check in, connect it to their own reason, and leave with a plan. The caller is never
-asked for a number. How strong the craving is comes from their own words.
+A call gets to moving quickly: where are you, here is one thing and why it helps, shall we? The manner
+follows how tobacco counsellors work (motivational interviewing): respond to what was said, ask permission,
+do it together, check in, connect it to their own reason, and leave with a plan. If they ask for a joke or
+a story, they get it first. The caller is never asked for a number. How strong the craving is comes from
+their own words.
 """
+import asyncio
 import json
+import random
 import re
 from dataclasses import dataclass, field
 
 from . import sarvam
+from .fun import JOKES, STORIES
 from .lines import ACTIVITIES, LANGUAGES, LINES, SETUP
 
 # ---------------------------------------------------------------- 1. understand
@@ -33,7 +37,7 @@ FORM = {
         "place": {"type": ["string", "null"], "enum": ["home", "office", "outside", "travelling", "driving", None]},
         "health": {"type": ["string", "null"], "enum": ["fine", "problem", None]},
         "answer": {"type": ["string", "null"], "enum": ["yes", "no", None]},
-        "wants": {"type": ["string", "null"], "enum": ["move", "breathe", "distract", "talk", None]},
+        "wants": {"type": ["string", "null"], "enum": ["move", "breathe", "distract", "fun", "talk", None]},
         "refuses_exercise": {"type": "boolean"},
         "stop_now": {"type": "boolean"},
         "medical_emergency": {"type": "boolean"},
@@ -50,17 +54,17 @@ FORM["required"] = list(FORM["properties"])
 FORM["additionalProperties"] = False
 
 READER = """You read one turn of a phone call between Asha, a companion for people quitting tobacco, and a caller. Fill the form about the CALLER'S LAST WORDS only. Speech recognition may contain mistakes. The caller may use any Indian language. Default to null or false; set a field only when their words clearly say it.
-- feeling: how strong their craving is right now, in their own words. overwhelming: cannot think of anything else, about to give in, unbearable. strong: very strong, intense, a lot. nagging: there in the background, medium, keeps coming back, manageable. faint: only a little left, mild. gone: no craving now. If they give a number out of ten: 9-10 overwhelming, 7-8 strong, 4-6 nagging, 2-3 faint, 0-1 gone. Merely saying they have a craving, or that they want a cigarette, without how strong, is null. "I'm good now" or "I'm fine" when ending the call is null.
+- feeling: how strong their craving is right now, in their own words. overwhelming: cannot think of anything else, about to give in, unbearable. strong: very strong, intense, a lot. nagging: there in the background, medium, keeps coming back, manageable. faint: only a little left, mild. gone: no craving now. If they give a number out of ten: 9-10 overwhelming, 7-8 strong, 4-6 nagging, 2-3 faint, 0-1 gone. Merely saying they have a craving, or that they want a cigarette, without how strong, is null. Saying there is no craving, they only called to talk or say hello, is gone. "I'm good now" or "I'm fine" when ending the call is null.
 - change: only when they compare the craving with earlier: easier (less, better, lighter, went down), same (no difference), harder (worse, more).
 - trigger: what set this craving off, in a few of their words translated to English, only if they said it. For example "after lunch", "fight with boss", "friends smoking nearby", "chai".
 - mood: what they are feeling emotionally, only if they said it or it is plain.
-- place: where the caller is right now, only if they say so. Talking about "a long day at work" is not being there. home; office (or class, shop, any indoor place with people); outside; travelling (passenger in bus, train, auto); driving (they are driving or riding right now).
+- place: where the caller is right now, only if they say so. Talking about "a long day at work" is not being there. home; office (or class, shop, any indoor place with people); outside (street, park, near a shop); travelling (passenger in bus, train, auto); driving (they are driving or riding right now).
 - health: null unless the words are about their body. "problem" if they mention any pain, dizziness, breathlessness, heart or blood pressure trouble, past surgery, pregnancy, injury, a doctor's warning, or taking medicine for any of these. "fine" only if Asha asked about health and they directly answer that nothing is wrong ("no", "all good"). A question or a change of topic is null. A strong craving is not a health problem. Mild tiredness or being a little out of breath during or right after exercise is not a problem.
 - answer: "yes" or "no" to Asha's last question or offer, including being ready, agreeing to try, or agreeing to carry on.
-- wants: only if they ask for something themselves: move (exercise, walk), breathe (breathing, calming down), distract (take my mind off it), talk (they say they would rather just talk than do something). Wanting a cigarette, "I really want one", is null.
+- wants: only if they ask for something themselves: move (exercise, walk), breathe (breathing, calming down), distract (take my mind off it, without naming a joke or story), fun (a joke, a story, a riddle, a song, a fun fact, a game, "make me laugh"; naming a joke or story to get distracted is fun, not distract), talk (they say they would rather just talk than do something). Wanting a cigarette ("I really want one"), or asking for tea, coffee, a drink or something to eat, is null: that is not fun. A plan for later ("next time I'll walk") is null. When Asha has just asked "another one, or shall we get moving?": "one more", "another", "yes, tell me" is fun; "let's exercise", "let's move", "enough jokes", or not liking the jokes and wanting exercise is move.
 - refuses_exercise: they say they do not want to do physical exercise or cannot. Saying they do not want to exercise is not the same as wanting to end the call.
 - stop_now: they tell Asha to stop or wait right now.
-- medical_emergency: happening right now: chest pain, fainting, cannot breathe, stroke signs.
+- medical_emergency: happening right now: chest pain, fainting, cannot breathe, stroke signs, or they were just in an accident or are badly hurt.
 - hopeless: they express despair about life or themselves, for example "sab bekaar hai", "nothing matters", "main kisi kaam ka nahi". Anger or frustration about cigarettes, cravings or quitting ("quitting is useless") is NOT despair.
 - self_harm: they mention wanting to die, not wanting to live, or hurting themselves.
 - used_tobacco: they say they just smoked or chewed, or slipped. Wanting to is not enough.
@@ -92,6 +96,8 @@ _CONDITION = re.compile(
     r"\b(bp|b\.p|blood pressure|pregnan\w*|asthma|heart|stent|surgery|operation|slip disc|medicines?|tablets?|dawai|dawa)\b|"
     r"बीपी|ब्लड प्रेशर|रक्तदाब|दवा|गोली|ऑपरेशन|प्रेगनें|गर्भ|गरोदर|अस्थमा|दमा|প্রেশার|ওষুধ|অপারেশন|গর্ভ|হাঁপানি|"
     r"బీపీ|మందులు|ఆపరేషన్|గర్భ|ஆஸ்துமா|பிபி|மாத்திரை|ஆபரேஷன்|கர்ப்ப|બીપી|દવા|ઓપરેશન|ગર્ભ|ಬಿಪಿ|ಮಾತ್ರೆ|ಆಪರೇಷನ್|ಗರ್ಭ", re.I)
+_FUN = re.compile(r"\b(joke|jokes|story|stories|riddle|kahani|chutkula)\b|जोक|चुटकुल|कहानी|पहेली|विनोद|गोष्ट|গল্প|জোক|কৌতুক|కథ|జోక్|கதை|ஜோக்|વાર્તા|જોક|ಕಥೆ|ಜೋಕ್", re.I)
+_SNACK = re.compile(r"\b(chai|tea|coffee|beer|drink|paan|gum)\b|चाय|चहा|कॉफी|कॉफ़ी|চা\b|కాఫీ|టీ|காபி|டீ|ચા\b|કોફી|ಚಹಾ|ಟೀ|ಕಾಫಿ", re.I)
 _NEGATED = re.compile(r"\b(no|not|none|nahi|nahin|never)\b|नहीं|नाही|না|নেই|లేదు|లేవు|இல்ல|નથી|ના\b|ಇಲ್ಲ", re.I)
 
 
@@ -135,6 +141,10 @@ async def understand(text: str, asked: str) -> dict:
     result["medical_emergency"] = bool(result["medical_emergency"]) or bool(_EMERGENCY.search(text))
     if any(lines["health"] in asked for lines in LINES.values()) and _CONDITION.search(text) and not _NEGATED.search(text):
         result["health"] = "problem"
+    if result["wants"] == "distract" and _FUN.search(text):
+        result["wants"] = "fun"
+    if result["wants"] == "fun" and _SNACK.search(text) and not _FUN.search(text):       # "can I have a chai instead?"
+        result.update(wants=None, asked_or_shared=True)
     result["self_harm"] = bool(result["self_harm"]) or bool(_SELF_HARM.search(text))
     return result
 
@@ -164,6 +174,11 @@ class State:
     slipped: bool = False
     step: str = "open"              # what Asha did last, so an answer can be read in context
     asks: dict = field(default_factory=dict)
+    riddle: bool = False            # she asked them something playful and waits for the answer
+    unplaced: bool = False          # the current offer was made before knowing where they are
+    known_health: bool = False      # the health answer came from the form or an earlier call
+    jokes: list[str] = field(default_factory=lambda: random.sample(JOKES, len(JOKES)))
+    stories: list[str] = field(default_factory=lambda: random.sample(STORIES, len(STORIES)))
 
     @property
     def eased(self) -> bool:
@@ -184,15 +199,17 @@ class Step:
 
 GOALS = {
     "listen": "This is a listening call now. Do not mention exercise, breathing or the craving. Reflect back what they just said with care, and gently ask what happened or what is weighing on them, or simply stay with them.",
-    "listen_safety": "They have spoken about not wanting to live. Stay calm and close. Respond to what they said. If they have not said they are safe, ask that plainly. Encourage them to call Tele-MANAS on 14416 or be with someone they trust now. Never discuss methods. Do not mention exercise or the craving.",
+    "listen_safety": "They have spoken about not wanting to live. Stay calm and close. Respond to what they said. If they have not said they are safe, ask that plainly. Encourage them to call Tele-MANAS on 14416 or be with someone they trust now. Never discuss methods, and make no remark about courage or about life being precious. Do not mention exercise or the craving.",
     "emergency": "They had a medical warning sign. Be calm and serious; do not praise or cheer. Ask whether they have called one one two and whether someone is with them. Do not say it is fine, do not diagnose, and do not go back to exercise.",
-    "ask_feeling": "First respond to what they told you like a friend would, in at most ten words. Then ask what the craving is like right now, in ordinary words: is it nagging in the background, or is it hard to think about anything else?",
-    "ask_place": "First respond to what they told you like a friend would, in at most ten words. Then ask where they are right now.",
+    "ask_place": "First respond to what they told you like a friend would, in at most ten words. Then ask where they are, in new words, as an easy choice: at home, at work, or out somewhere.",
     "driving": "They are driving. Ask them to pull over somewhere safe before doing anything else, and say you will wait on the line.",
     "suggest": "At most 32 words in total. Respond to what they said in at most eight words. Then invite them to try {say}. Give the reason in your own words, short: {why}. End with an easy question, like asking if they want to try it with you. Do not explain how it is done.",
     "suggest_other": "At most 30 words in total. Take their no lightly, in two or three words. Then offer {say} instead. Give the reason in your own words, short: {why}. End by asking if that sounds better. Do not explain how it is done.",
     "suggest_next": "At most 34 words in total. Say in a few words that some cravings are stubborn, and that is all right. Then invite them to try something different: {say}. Give the reason in your own words, short: {why}. Do not explain how it is done.",
     "suggest_gentle": "At most 34 words in total. Thank them for telling you, and say you will skip the physical exercise today. Offer {say} instead. Give the reason in your own words, short: {why}. Ask if they would like that.",
+    "suggest_known": "At most 36 words in total. Respond to what they said in at most six words. Say you remember what they told you about their health{health}, so you will keep it gentle. Offer {say}. Give the reason in your own words, short: {why}. Ask if they would like that.",
+    "fun": "They asked you for something fun, and you gladly do it. If they named a kind or a subject (a riddle, a song, a story about a dog), give them exactly that. For a joke with no subject, retell this one: [{joke}] For a story with no subject, retell this one: [{story}] Tell it in natural spoken words, like a friend who enjoys telling it, with the ordinary words of your language for ordinary things (in Hindi बंदर, चश्मा, छत, केला, never monkey, glasses, roof, banana), at most 40 words for a joke and 110 for a story, with the funny or nice part last. If they did not like the last one, laugh about it in three or four words first. Start directly, with no announcement. If it is a riddle, stop after asking it and do not give the answer. Say nothing after the ending: no question, no moral, no mention of the craving or of exercise. No smoking, tea, coffee or alcohol in it.",
+    "fun_answer": "You asked them a riddle or a playful question, and this is their answer. React like a friend, and give the right answer if they did not have it. At most 25 words. Ask nothing.",
     "suggest_again": "Respond to what they said in one short sentence. Only if they asked whether it works, or doubted it, give this in your own short words: {evidence}. Then ask if they want to try {say}, or would rather just talk.",
     "ask_health_again": "Only respond to what they said, in one short sentence. Ask nothing: the health question is asked again right after your words.",
     "set_up": "They said yes. Tell them how to get into position, in one or two short sentences of at most 28 words in total: {how}. End by saying they can talk to you any time and you will pause. Ask nothing and do not start counting: it begins right after your words.",
@@ -207,9 +224,9 @@ GOALS = {
     "ask_reason": "The craving has eased a little. Say that they did that themselves, by staying with it. Then ask what made them decide to quit.",
     "after_recording": "They have just heard their own recorded message about why they are quitting{reason}. Say one quiet, sincere sentence about it. Then ask what comes up for them, hearing it now.",
     "ask_plan": "Respond to what they said with one warm reflection{reason}. Then help them make one small plan: ask what they would like to do the next time {trigger} brings this on.",
-    "open_end": "Respond to what they said{plan}. Then say you are happy to keep talking as long as they like, and ask if they want to stay a bit or are good to go.",
+    "open_end": "Respond to what they said{plan}, never repeating their words with \"I\". Then say you are happy to keep talking as long as they like, and ask if they want to stay a bit or are good to go.",
     "chat": "Just keep them company. Respond to what they said with real interest or an honest answer, be a little playful if the mood allows, and ask one easy question about their day or their life. You are in no hurry. Never guide breathing or an exercise yourself here.",
-    "bye": "They want to go. In one or two short sentences: name one thing they did in this call{plan}, and say they can call any time, craving or not. Ask nothing.",
+    "bye": "They want to go. In one or two short sentences: name one thing they did in this call{plan}, and say they can call any time, craving or not. Say their plan as theirs, never as \"I will\". Ask nothing.",
 }
 
 
@@ -230,7 +247,7 @@ def pick(state: State, preferred: str | None = None, want: str | None = None) ->
     if preferred in fresh and not state.tried:
         return preferred
     if not want:
-        calm = state.mood in ("stressed", "sad", "tired")
+        calm = state.mood in ("sad", "tired")
         last_body = bool(state.done) and ACTIVITIES[state.done[-1]]["body"]
         if calm or last_body:       # after effort, or when wound up, something quiet comes first
             fresh.sort(key=lambda k: ACTIVITIES[k]["body"])
@@ -278,6 +295,9 @@ def absorb(state: State, form: dict) -> None:
 def _offer(state: State, goal: str, preferred: str | None = None, want: str | None = None) -> Step:
     state.paused = False
     state.activity = pick(state, preferred, want)
+    state.unplaced = state.place is None
+    if state.known_health and state.health == "problem" and goal != "suggest_gentle" and _ask(state, "known") <= 1:
+        goal = "suggest_known"
     return Step("suggest", GOALS[goal])
 
 
@@ -316,6 +336,12 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
         return Step("bye", GOALS["bye"] + extra, then="end")
     if form.get("hopeless"):
         state.mode, state.paused = "listening", False
+    riddle, state.riddle = state.riddle, False
+    if riddle and last == "fun" and not form.get("wants") and state.mode == "steps":
+        return Step("fun", GOALS["fun_answer"], line="carry" if state.paused else "fun_next")
+    if form.get("wants") == "fun" and not state.asks.get("self_harm") and not form.get("hopeless"):
+        _ask(state, "fun")      # always granted; an exercise on hold stays on hold
+        return Step("fun", GOALS["fun"], line="carry" if state.paused else "fun_next" if state.mode == "steps" else None)
     if state.mode == "listening":
         if form.get("wants") in ("breathe", "distract") and not state.asks.get("self_harm") and not form.get("hopeless"):
             state.mode, state.no_exercise = "steps", True
@@ -347,12 +373,16 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
             return Step("driving", GOALS["driving"])
 
     # ---- what they ask for comes before our order
+    if form.get("plan") and state.done and form.get("wants") != "fun":
+        form = {**form, "wants": None}      # "I'll take a walk after lunch" is for next time, not for now
     if form.get("wants") == "talk" and not (last == "suggest" and answer == "yes"):
         state.settled = True
         return Step("chat", GOALS["chat"])
     accepting = last in ("ask_health", "ask_health_again", "picture") or (last == "suggest" and answer == "yes")
     if form.get("wants") and not accepting:
         state.settled = False
+        if form["wants"] == "move" and state.place is None and _ask(state, "place") <= 1:
+            return Step("ask_place", GOALS["ask_place"])
         return _offer(state, "suggest", preferred, form["wants"])
 
     # ---- in the middle of picturing a place
@@ -365,6 +395,8 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
             return Step("check_in", GOALS["check_in"])
 
     # ---- they were offered something
+    if last == "suggest" and state.unplaced and state.place:       # now that the place is known, something may suit it better
+        return _offer(state, "suggest", preferred)
     if last == "suggest":
         if form.get("refuses_exercise") or (answer == "no" and not form.get("health") == "problem"):
             state.tried.append(state.activity)
@@ -409,9 +441,10 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
             return _offer(state, "suggest", preferred)
         return after_easing(state, form)
 
-    # ---- opening: two gentle questions at most, then offer something
-    if state.before is None and _ask(state, "feeling") <= 1:
-        return Step("ask_feeling", GOALS["ask_feeling"])
+    # ---- opening: the greeting has asked where they are. Ask once more at most, then offer something.
+    if form.get("feeling") == "gone":
+        state.settled = True        # no craving now: they only wanted to talk
+        return Step("chat", GOALS["chat"])
     if state.place is None and _ask(state, "place") <= 1:
         return Step("ask_place", GOALS["ask_place"])
     return _offer(state, "suggest", preferred)
@@ -480,6 +513,11 @@ def _facts(state: State, profile: dict) -> str:
     facts = []
     if profile.get("name"):
         facts.append(f"Their name: {profile['name']} (use it rarely).")
+    if profile.get("notes"):
+        facts.append("What you remember about them from earlier calls: " + " ".join(f"{n}." for n in profile["notes"])
+                     + " Bring one of these up when it fits what they just said, at most two in a call. Never list them.")
+    if state.known_health and state.health == "problem":
+        facts.append(f"They told you before that they have {profile.get('health_note') or 'a health problem'}.")
     if profile.get("triggers"):
         facts.append(f"Their usual triggers: {', '.join(profile['triggers'])}. Never suggest these.")
     if profile.get("calls"):
@@ -519,7 +557,7 @@ def neutral(text: str) -> str:
     """Hindi verbs carry gender. Turn feminine forms about the caller into the ordinary respectful form."""
     text = re.sub(r"ेंगी|एँगी|एंगी", lambda m: m[0][:-1] + "े", text).replace("खड़ी होकर", "खड़े होकर").replace("खड़ी हो जाएँ", "खड़े हो जाएँ")
     def fix(match: re.Match) -> str:
-        part = re.sub(r"रही हैं", "रहे हैं", match[0])
+        part = re.sub(r"रही हैं", "रहे हैं", match[0]).replace("अकेली", "अकेले")
         return re.sub(r"(सक|कर|चाह|लग|हो|जा|रह)ती हैं", r"\1ते हैं", part)
     return _ABOUT_CALLER.sub(fix, text)
 
@@ -554,12 +592,15 @@ def before_line(text: str, line: str, most: int = 2) -> str:
 
 async def reply(step: Step, state: State, profile: dict, language: str, history: list[dict], progress: str = "") -> str:
     if step.name == "set_up" and (fixed := SETUP[language].get(state.activity)):
-        return fixed if state.done else f"{fixed} {SETUP[language]['tail']}"
+        care = f" {LINES[language]['care']}" if state.known_health else ""       # nobody asked about health today
+        return f"{fixed}{care}" if state.done else f"{fixed}{care} {SETUP[language]['tail']}"
     act = ACTIVITIES.get(state.activity or "", {})
     goal = step.goal
     for key, value in {
         "activity": act.get("name", ""),
         **{k: act.get(k, "") for k in ("say", "how", "why", "tips", "evidence")},
+        "health": f" ({profile['health_note']})" if profile.get("health_note") else "",
+        "joke": state.jokes[0], "story": state.stories[0],
         "progress": progress or "just started",
         "trigger": f"this ({state.trigger})" if state.trigger else "something",
         "reason": f" ({state.reason})" if state.reason else "",
@@ -573,7 +614,61 @@ async def reply(step: Step, state: State, profile: dict, language: str, history:
     )
     facts = _facts(state, profile)
     system += (f"\n\nWhat you know:\n{facts}" if facts else "") + f"\n\nYour task for this reply:\n{goal}"
-    text = clean(await sarvam.chat([{"role": "system", "content": system}, *history[-16:]], temperature=0.6))
+    text = clean(await sarvam.chat([{"role": "system", "content": system}, *history[-16:]], temperature=0.6, max_tokens=600 if step.name == "fun" else 220))
+    if step.goal == GOALS["fun_answer"]:
+        text = before_line(text, "", 3).strip()
+    elif step.name == "fun":      # the next time it is a different one
+        state.jokes.append(state.jokes.pop(0)); state.stories.append(state.stories.pop(0))
+    if step.name == "fun":
+        return neutral(text) if language == "hi-IN" else text
     if step.name not in ("listen", "listen_safety", "emergency"):
         text = brief(text, {"set_up": 52, "suggest": 42}.get(step.name, 36), offer=step.name == "suggest")
     return neutral(text) if language == "hi-IN" else text
+
+
+# ---------------------------------------------------------------- the first words
+
+HELLO = """Write the first words Asha says when a phone call starts. She is the AI companion of someone who is quitting tobacco. {who}
+Speak only {language}. {style}
+One or two short sentences, at most 24 words in total. {intro} Then warmly bring up ONE thing you know about them, the one a friend would mention first: something they had coming up, who they are doing this for, or what helped last time. {how} Say it exactly as true as it is written: never add when it happens, how it went, or how they feel. Never mention cigarettes, tobacco, smoking, cravings or health, because someone else may be listening. Do not say who called whom. No question at all: the next line asks one. Asha is a woman; do not guess the caller's gender. Only the spoken words, nothing else.
+What you know:
+{facts}"""
+
+
+def _named(line: str, name: str) -> str:
+    """"Hi, I'm Asha" becomes "Hi Meera, I'm Asha"."""
+    return line.replace(",", f" {name},", 1) if name else line
+
+
+async def hello(profile: dict, language: str) -> str:
+    """Greet somebody she knows by what she remembers. If that takes too long, a fixed greeting is used."""
+    lines, name = LINES[language], profile.get("name") or ""
+    back = bool(profile.get("calls"))      # notes alone may come from the form, before any call
+    plain = _named(lines["greet_back" if back else "greet"], name)
+    facts = [f"- {n}" for n in profile.get("notes") or []]
+    if profile.get("reason"):
+        facts.append(f"- Who or what they are quitting for, in the caller's own words, so their \"my\" is your \"your\": {profile['reason']}")
+    if profile.get("last_plan"):
+        facts.append(f"- What they planned to try (you do not know if they did): {profile['last_plan']}")
+    if profile.get("best"):
+        facts.append(f"- What has helped them most: {ACTIVITIES[profile['best']]['name']}")
+    if not facts:
+        return plain
+    prompt = HELLO.format(
+        language=LANGUAGES[language][0], style=STYLES[language], facts="\n".join(facts),
+        who="They have talked before." if back else "This is their first call; what you know comes from a form they filled in.",
+        how='Say it as something you remember, for example "I remember you drive a bus in Nagpur."' if back else 'Say it as something they told you, for example "You told me you drive a bus in Nagpur."',
+        intro=("Greet them" + (f" by name ({name})" if name else "") + (" and say it is Asha" + (" (\"it's Asha\")" if language == "en-IN" else "") + ". Say nothing else about the call or about yourself." if back else " and say you are Asha, their AI companion.")))
+
+    async def write() -> str:
+        for _ in range(3):
+            text = clean(await sarvam.chat([{"role": "user", "content": prompt}], temperature=0.5, max_tokens=160))
+            said = [p.strip() for p in _SENTENCE.findall(text) if p.strip() and not p.strip().endswith("?")][:2]
+            if len(said) == 2 and len(" ".join(said).split()) <= 40:       # her name, and the thing she remembers
+                return " ".join([*(neutral(p) if language == "hi-IN" else p for p in said), lines["where"]])
+        return plain
+    try:
+        return await asyncio.wait_for(write(), 3.5)
+    except Exception as exc:
+        sarvam.log.warning("greeting fell back: %r", exc)
+        return plain

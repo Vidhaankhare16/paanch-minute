@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Paanch Minute: a companion for tobacco cravings</title>
-<meta name="description" content="Quitting cigarettes, bidi or gutkha? When a craving comes, call Asha. She listens, guides you through something that helps, and stays as long as you want to talk.">
-<meta name="theme-color" content="#f6fafb">
+<meta name="description" content="An AI voice companion for people quitting cigarettes, bidi or gutkha. When a craving hits, call Asha, or have her ring your phone, and she gets you through a short exercise live on the call.">
+<meta name="theme-color" content="#0a2c38">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,18 +21,29 @@
       <p class="brand"><img src="icon.svg" alt="" width="34" height="34"> Paanch Minute</p>
       <div class="top-tools">
         <label class="speaks"><span data-t="language"></span> <select id="language"></select></label>
+        <button id="open-intro" class="quiet" type="button" data-t="what"></button>
         <button id="open-setup" class="quiet" type="button" data-t="settings"></button>
       </div>
     </header>
-    <section class="pitch wrap">
+    <div class="hero-main wrap">
+    <section class="pitch">
       <h1 data-t="headline"></h1>
       <p class="lede" data-t="lede"></p>
       <div class="actions">
         <button id="call" class="main-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3c.9 0 1.5.5 1.8 1.4l.8 2.6c.2.8 0 1.4-.6 1.9L7 10.3a13 13 0 0 0 6.7 6.7l1.4-1.6c.5-.6 1.1-.8 1.9-.6l2.6.8c.9.3 1.4.9 1.4 1.8 0 2-1.6 3.6-3.6 3.6C9.9 21 3 14.100 3 6.600 3 4.600 4.600 3 6.600 3z"/></svg><span data-t="call"></span></button>
-        <button id="ring" class="quiet" type="button" hidden data-t="ringMe"></button>
+        <button id="ring" class="line-button" type="button" hidden data-t="ringMe"></button>
       </div>
       <p class="small" data-t="free"></p>
     </section>
+    <div class="demo" aria-hidden="true">
+      <div class="handset">
+        <div class="demo-top"><b>Asha</b><span data-t="demo"></span><span id="demo-time">0:41</span></div>
+        <div class="demo-stage"><svg id="demo-figure"></svg><span id="demo-count"></span></div>
+        <div id="demo-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p id="demo-line"></p>
+      </div>
+    </div>
+    </div>
     <canvas id="home-sea" aria-hidden="true"></canvas>
   </div>
 
@@ -62,6 +73,15 @@
       <h2 id="how-title" data-t="howTitle"></h2>
       <dl id="how-list"></dl>
     </div>
+  </section>
+
+  <section class="memory wrap" aria-labelledby="mem-title">
+    <div>
+      <h2 id="mem-title" data-t="memTitle"></h2>
+      <p id="mem-text"></p>
+      <button id="mem-edit" class="button" type="button" data-t="memEdit"></button>
+    </div>
+    <ul id="mem-list"></ul>
   </section>
 
   <section class="yours wrap">
@@ -147,13 +167,32 @@
   <form method="dialog">
     <h2 data-t="setupTitle"></h2>
     <p data-t="setupText"></p>
-    <label class="field"><span data-t="quitting"></span><select id="habit"><option value="cigarettes" data-t="cig"></option><option value="bidi" data-t="bidi"></option><option value="gutkha" data-t="gutkha"></option></select></label>
     <label class="field"><span data-t="name"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
+    <label class="field"><span data-t="quitting"></span><select id="habit"><option value="cigarettes" data-t="cig"></option><option value="bidi" data-t="bidi"></option><option value="gutkha" data-t="gutkha"></option></select></label>
+    <label class="field"><span data-t="whyFor"></span><input id="why" maxlength="240" autocomplete="off"></label>
+    <label class="field"><span data-t="health"></span><select id="health"></select></label>
+    <label class="field" id="health-what" hidden><span data-t="healthWhat"></span><input id="health-note" maxlength="60" autocomplete="off"></label>
     <fieldset><legend data-t="triggers"></legend><div id="triggers" class="chips"></div></fieldset>
+    <label class="field"><span data-t="more"></span><textarea id="more" rows="2" maxlength="400"></textarea></label>
     <label class="check"><input type="checkbox" id="captions"><span data-t="captions"></span></label>
     <p class="small" data-t="privacy"></p>
     <div class="row"><button class="button" value="ok" data-t="save"></button><button id="wipe" class="quiet" type="button" data-t="wipe"></button></div>
   </form>
+</dialog>
+
+<dialog id="intro" aria-labelledby="intro-title">
+  <div class="intro-stage" id="intro-stage" aria-hidden="true">
+    <canvas id="intro-sea"></canvas>
+    <div class="intro-phone"><span class="pulse"></span><span class="pulse"></span><b>Asha</b><span data-t="introRing"></span><svg viewBox="0 0 24 24"><path d="M6.6 3c.9 0 1.5.5 1.8 1.4l.8 2.6c.2.8 0 1.4-.6 1.9L7 10.3a13 13 0 0 0 6.7 6.7l1.4-1.6c.5-.6 1.1-.8 1.9-.6l2.6.8c.9.3 1.4.9 1.4 1.8 0 2-1.6 3.6-3.6 3.6C9.9 21 3 14.100 3 6.600 3 4.600 4.600 3 6.600 3z"/></svg></div>
+    <svg id="intro-figure"></svg><span id="intro-count"></span>
+    <ul id="intro-notes"></ul>
+  </div>
+  <div class="intro-body">
+    <div id="intro-bars"></div>
+    <div aria-live="polite"><h2 id="intro-title"></h2><p id="intro-text"></p></div>
+    <p id="intro-built" class="small" data-t="built"></p>
+    <div class="row"><button id="intro-next" class="button" type="button" data-t="nextIntro"></button><button id="intro-call" class="main-button" type="button" data-t="call"></button><button id="intro-skip" class="quiet" type="button"></button></div>
+  </div>
 </dialog>
 
 <dialog id="recorder">
