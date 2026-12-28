@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paanch Minute: a call for when the craving comes</title>
+<meta name="description" content="Quitting cigarettes, bidi or gutkha? When a craving hits, call Asha. She gets you moving and stays with you until it passes, in your language.">
+<meta name="theme-color" content="#ffc815">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&family=Anek+Devanagari:wdth,wght@75..125,400..800&family=Anek+Bangla:wght@400..800&family=Anek+Gujarati:wght@400..800&family=Anek+Kannada:wght@400..800&family=Anek+Tamil:wght@400..800&family=Anek+Telugu:wght@400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+
+<main id="home" class="screen">
+  <header class="board">
+    <p class="board-name" lang="hi">पाँच मिनट</p>
+    <p class="board-sub">Paanch Minute</p>
+    <button id="open-setup" class="plain" type="button" data-t="settings"></button>
+  </header>
+
+  <section class="booth">
+    <h1 data-t="headline"></h1>
+    <p class="lede" data-t="lede"></p>
+    <button id="call" class="call-button" type="button">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 6c2 0 3 1 3.6 3l1.6 5.4c.4 1.5 0 2.8-1.1 3.8L14 21c2.7 5.6 7.3 10.3 13 13l2.8-3.1c1-1.1 2.3-1.5 3.8-1.1L39 31.4c2 .6 3 1.6 3 3.6 0 4-3.3 7-7.2 7C18.9 41.5 6.5 29.1 6 13.2 6 9.3 9 6 13 6z"/></svg>
+      <span data-t="call"></span>
+    </button>
+    <button id="ring" class="plain on-yellow" type="button" hidden data-t="ringMe"></button>
+    <label class="talk-in"><span data-t="talkIn"></span><select id="language"></select></label>
+  </section>
+
+  <section class="keepsake" aria-labelledby="keepsake-title">
+    <h2 id="keepsake-title" data-t="keepTitle"></h2>
+    <p id="keep-text"></p>
+    <div class="row">
+      <button id="keep-record" class="button" type="button"></button>
+      <button id="keep-play" class="plain" type="button" hidden data-t="listen"></button>
+      <button id="keep-delete" class="plain" type="button" hidden data-t="remove"></button>
+    </div>
+  </section>
+
+  <section class="past" aria-labelledby="past-title">
+    <h2 id="past-title" data-t="pastTitle"></h2>
+    <p id="past-summary"></p>
+    <ol id="slips"></ol>
+  </section>
+
+  <footer>
+    <p data-t="notDoctor"></p>
+    <p><span data-t="quitline"></span> <a href="tel:1800112356">1800 11 2356</a></p>
+  </footer>
+</main>
+
+<main id="live" class="screen" aria-live="off">
+  <header class="meter-row">
+    <p class="meter" id="meter" role="timer">00:00</p>
+    <p class="meter-scores" id="scores"></p>
+  </header>
+  <div class="stage" id="stage">
+    <svg id="earpiece" viewBox="-100 -100 200 200" aria-hidden="true"><circle class="shell" r="82"/><circle class="hole ring0" cx="0.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="26.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="13.0" cy="22.5" r="5.5"/><circle class="hole ring1" cx="-13.0" cy="22.5" r="5.5"/><circle class="hole ring1" cx="-26.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="-13.0" cy="-22.5" r="5.5"/><circle class="hole ring1" cx="13.0" cy="-22.5" r="5.5"/><circle class="hole ring2" cx="50.3" cy="13.4" r="5.5"/><circle class="hole ring2" cx="36.8" cy="36.7" r="5.5"/><circle class="hole ring2" cx="13.5" cy="50.2" r="5.5"/><circle class="hole ring2" cx="-13.4" cy="50.3" r="5.5"/><circle class="hole ring2" cx="-36.7" cy="36.8" r="5.5"/><circle class="hole ring2" cx="-50.2" cy="13.5" r="5.5"/><circle class="hole ring2" cx="-50.3" cy="-13.4" r="5.5"/><circle class="hole ring2" cx="-36.8" cy="-36.7" r="5.5"/><circle class="hole ring2" cx="-13.5" cy="-50.2" r="5.5"/><circle class="hole ring2" cx="13.4" cy="-50.3" r="5.5"/><circle class="hole ring2" cx="36.7" cy="-36.8" r="5.5"/><circle class="hole ring2" cx="50.2" cy="-13.5" r="5.5"/></svg>
+    <svg id="figure" viewBox="0 0 240 240" role="img" aria-label=""></svg>
+    <div id="breath" hidden><span id="breath-word"></span></div>
+    <p id="count" aria-hidden="true"></p>
+  </div>
+  <p id="move-name"></p>
+  <div class="captions">
+    <p id="caption" aria-live="polite"></p>
+    <p id="caption-translated"></p>
+    <p id="you"></p>
+  </div>
+  <a id="help" class="help" hidden></a>
+  <form id="type" hidden>
+    <input id="type-text" autocomplete="off" maxlength="300">
+    <button class="button" data-t="send"></button>
+  </form>
+  <footer class="controls">
+    <button id="mute" type="button" aria-pressed="false" data-t="mute"></button>
+    <button id="end" type="button" data-t="end"></button>
+    <button id="show-type" type="button" data-t="typeInstead"></button>
+  </footer>
+</main>
+
+<main id="after" class="screen">
+  <article class="slip" id="slip"></article>
+  <div id="rate" hidden>
+    <p data-t="rate"></p>
+    <div id="rate-buttons"></div>
+  </div>
+  <div class="row centre">
+    <button id="share" class="button" type="button" data-t="share"></button>
+    <button id="done" class="plain on-yellow" type="button" data-t="done"></button>
+  </div>
+</main>
+
+<dialog id="setup">
+  <form method="dialog">
+    <h2 data-t="setupTitle"></h2>
+    <label><span data-t="quitting"></span>
+      <select id="habit"><option value="cigarettes" data-t="cig"></option><option value="bidi" data-t="bidi"></option><option value="gutkha" data-t="gutkha"></option></select>
+    </label>
+    <label><span data-t="name"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
+    <fieldset><legend data-t="triggers"></legend><div id="triggers" class="chips"></div></fieldset>
+    <label class="check"><input type="checkbox" id="captions"><span data-t="captions"></span></label>
+    <p class="small" data-t="privacy"></p>
+    <div class="row"><button class="button" value="ok" data-t="save"></button><button id="wipe" class="plain" type="button" data-t="wipe"></button></div>
+  </form>
+</dialog>
+
+<dialog id="recorder">
+  <h2 data-t="recTitle"></h2>
+  <p data-t="recHelp"></p>
+  <p class="meter" id="rec-time">00:00</p>
+  <div class="row"><button id="rec-stop" class="button" type="button" data-t="recStop"></button><button id="rec-cancel" class="plain" type="button" data-t="cancel"></button></div>
+</dialog>
+
+<dialog id="ringer">
+  <form id="ring-form">
+    <h2 data-t="ringTitle"></h2>
+    <p data-t="ringHelp"></p>
+    <label><span data-t="mobile"></span><input id="ring-number" inputmode="tel" autocomplete="tel-national" required maxlength="16"></label>
+    <label><span data-t="code"></span><input id="ring-code" autocomplete="off" required maxlength="60"></label>
+    <p id="ring-status" role="status"></p>
+    <div class="row"><button class="button" data-t="ringNow"></button><button id="ring-cancel" class="plain" type="button" data-t="cancel"></button></div>
+  </form>
+</dialog>
+
+<p id="toast" role="status"></p>
+<script type="module" src="app.js"></script>
+</body>
+</html>
