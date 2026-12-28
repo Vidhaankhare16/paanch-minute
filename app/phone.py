@@ -44,8 +44,10 @@ def about(profile: dict) -> str:
         facts.append(f"Reason, in their own words: {profile['reason']}")
     if profile.get("triggers"):
         facts.append(f"Triggers to avoid: {', '.join(profile['triggers'])}.")
-    if profile.get("beaten"):
-        facts.append(f"Has brought down {profile['beaten']} cravings with you before.")
+    if profile.get("calls"):
+        facts.append(f"Has talked with you {profile['calls']} time(s) before.")
+    if profile.get("last_plan"):
+        facts.append(f"Their plan from last time: {profile['last_plan']}")
     return " ".join(facts)
 
 

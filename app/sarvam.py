@@ -133,9 +133,15 @@ class Voice:
     async def open(self):
         for task in self._tasks:
             task.cancel()
+        self._drop()
         self.ws = await ws_connect("/text-to-speech/ws", {"model": TTS_MODEL, "send_completion_event": "true"})
         await self.ws.send(json.dumps({"type": "config", "data": self.config}))
         self._tasks = [asyncio.create_task(self._read(self.ws)), asyncio.create_task(self._ping(self.ws))]
+
+    def _drop(self):
+        """Lines asked of an old socket will never come. Left in the queue, they would swallow the audio of the next ones."""
+        while self._pending:
+            self._pending.popleft().put_nowait(None)
 
     async def _ping(self, ws):
         try:
@@ -161,13 +167,12 @@ class Voice:
         finally:
             if self.ws is ws:
                 self.ws = None
-                while self._pending:
-                    self._pending.popleft().put_nowait(None)
-                await ws.close()
+                self._drop()
+            await ws.close()
 
     async def speak(self, text: str):
-        """Yield PCM16 chunks for one line, reconnecting once if the socket has gone."""
-        for _ in range(2):
+        """Yield PCM16 chunks for one line. A socket that has gone, or gone quiet, is replaced."""
+        for patience in (2.5, 4, 6):     # the first sound normally takes well under a second
             queue: asyncio.Queue = asyncio.Queue()
             async with self._lock:
                 try:
@@ -176,15 +181,18 @@ class Voice:
                     self._pending.append(queue)
                     await self.ws.send(json.dumps({"type": "text", "data": {"text": text}}))
                     await self.ws.send('{"type":"flush"}')
+                    ws = self.ws
                 except (websockets.ConnectionClosed, AttributeError):
                     self.ws = None
                     continue
             got = False
             while True:
                 try:
-                    chunk = await asyncio.wait_for(queue.get(), 6)
+                    chunk = await asyncio.wait_for(queue.get(), 6 if got else patience)
                 except TimeoutError:
-                    self.ws = None
+                    log.warning("voice went quiet, reconnecting")
+                    if self.ws is ws:
+                        self.ws = None
                     break
                 if chunk is None:
                     break

@@ -11,7 +11,7 @@ from starlette.websockets import WebSocketState
 
 from . import phone, sarvam
 from .config import MAX_DAILY_CALL_MINUTES, PHONE_READY, ROOT, SARVAM_API_KEY
-from .lines import LANGUAGES, MOVES
+from .lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES
 from .session import Call
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -39,13 +39,15 @@ def tidy(profile) -> dict:
         "reason": text("reason", 240),
         "triggers": [str(t)[:40] for t in triggers[:8]],
         "has_recording": p.get("has_recording") is True,
-        "best_move": p.get("best_move") if p.get("best_move") in MOVES else None,
-        "beaten": p.get("beaten") if isinstance(p.get("beaten"), int) and 0 <= p["beaten"] < 100000 else 0,
+        "best": p.get("best") if p.get("best") in ACTIVITIES else None,
+        "calls": p.get("calls") if isinstance(p.get("calls"), int) and 0 <= p["calls"] < 100000 else 0,
+        "last_plan": text("last_plan", 160),
         "captions_in": p.get("captions_in") if p.get("captions_in") in LANGUAGES else None,
     }
 
 
 @app.get("/healthz")
+@app.get("/api/health")      # Cloud Run keeps /healthz for itself
 async def healthz():
     return {"ok": True, "ready": bool(SARVAM_API_KEY)}
 
@@ -54,13 +56,12 @@ async def healthz():
 async def config():
     return {
         "languages": [{"code": c, "name": n, "own": o} for c, (n, o, _) in LANGUAGES.items()],
-        "moves": {k: m["name"] for k, m in MOVES.items()},
         "phone": PHONE_READY,
     }
 
 
 @app.post("/api/transcribe")
-async def transcribe(file: UploadFile = File(...), language: str = Form("hi-IN")):
+async def transcribe(file: UploadFile = File(...), language: str = Form(DEFAULT_LANGUAGE)):
     """Turn the 'why I am quitting' recording into words. The audio is not stored."""
     if language not in LANGUAGES:
         raise HTTPException(422, "Unknown language")
@@ -78,14 +79,14 @@ async def transcribe(file: UploadFile = File(...), language: str = Form("hi-IN")
 class RingRequest(BaseModel):
     number: str = Field(max_length=20)
     code: str = Field(max_length=60)
-    language: str = "hi-IN"
+    language: str = DEFAULT_LANGUAGE
     profile: dict = {}
 
 
 @app.post("/api/ring")
 async def ring(req: RingRequest):
     try:
-        await phone.ring(req.number, req.code, tidy(req.profile), req.language if req.language in LANGUAGES else "hi-IN")
+        await phone.ring(req.number, req.code, tidy(req.profile), req.language if req.language in LANGUAGES else DEFAULT_LANGUAGE)
     except phone.RingError as exc:
         return JSONResponse({"error": str(exc)}, exc.status)
     except Exception as exc:
@@ -112,7 +113,7 @@ async def call(socket: WebSocket):
             return
         usage["live"] += 1
         try:
-            usage["seconds"] += await Call(socket, first.get("language", "hi-IN"), tidy(first.get("profile"))).run() or 0
+            usage["seconds"] += await Call(socket, first.get("language", DEFAULT_LANGUAGE), tidy(first.get("profile"))).run() or 0
         finally:
             usage["live"] -= 1
         if socket.client_state is WebSocketState.CONNECTED:

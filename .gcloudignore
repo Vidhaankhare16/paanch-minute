@@ -1,0 +1,14 @@
+.git
+.gitignore
+.gcloudignore
+.env
+.env.*
+.venv
+.pytest_cache
+__pycache__
+local
+tests
+docs
+agent
+HANDOFF.md
+hello_sarvam.py

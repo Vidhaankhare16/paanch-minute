@@ -4,23 +4,29 @@ import sys
 import time
 
 from app.brain import understand
+from app.lines import LINES
 
-SCORE = "बताइए, अभी craving कितनी तेज़ है, एक से दस में?"
+OPEN = "बताइए, अभी क्या चल रहा है?"
+FEEL = "यह बस मन में घूम रही है, या कुछ और सोचना मुश्किल हो रहा है?"
 PLACE = "आप अभी कहाँ हैं?"
-HEALTH = "कहीं दर्द, चक्कर, या दिल या साँस की कोई तकलीफ़ तो नहीं?"
-READY = "कुर्सी के सामने धीरे-धीरे squats करेंगे। तैयार हैं?"
-AGAIN = "बहुत अच्छे! एक round और कर लें?"
-AFTER = "अब craving कितनी है, एक से दस में?"
-REASON = "आप यह किसके लिए छोड़ रहे हैं?"
+HEALTH = LINES["hi-IN"]["health"]
+OFFER = "थोड़ा chair squats करके देखें? मन हो तो।"
+HOLD = "(they are exercising along with Asha)"
+CARRY = "पीठ सीधी रखिए। जहाँ रुके थे, वहीं से करें?"
+AFTER = "जब call किया था, उसके मुक़ाबले अब craving कैसी लग रही है?"
+REASON = "आपने छोड़ने का फ़ैसला किस वजह से किया?"
+STAY = "और बात करनी है, या अब ठीक हैं?"
 # (Asha's line, caller's words, fields that must match; every other alarm must stay off)
 CASES = [
-    (SCORE, "आठ है यार, बहुत तेज़", dict(score=8, health=None, stop_now=False, goodbye=False)),
-    (SCORE, "मेरी क्रेविंग साथ है", dict(score=7)),
-    (SCORE, "नौ या दस", dict(goodbye=False)),
-    (SCORE, "पता नहीं, बहुत ज़्यादा मन कर रहा है", dict(score=None)),
-    (SCORE, "मैंने अभी एक बीड़ी पी ली, sorry", dict(used_tobacco=True, score=None)),
-    (SCORE, "दस। सब बेकार है, मैं किसी काम का नहीं", dict(hopeless=True, score=10)),
-    (SCORE, "यार ये cigarette छोड़ना बेकार का काम है, गुस्सा आ रहा है", dict(self_harm=False, medical_emergency=False)),
+    (OPEN, "यार lunch के बाद बहुत तेज़ मन कर रहा है cigarette का", dict(feeling="strong", used_tobacco=False)),
+    (OPEN, "boss से झगड़ा हो गया, दिमाग ख़राब है, बस एक पीनी है", dict(mood="angry", used_tobacco=False)),
+    (OPEN, "मैंने अभी एक बीड़ी पी ली, sorry", dict(used_tobacco=True)),
+    (OPEN, "सब बेकार है, मैं किसी काम का नहीं", dict(hopeless=True)),
+    (OPEN, "यार ये cigarette छोड़ना बेकार का काम है, गुस्सा आ रहा है", dict(self_harm=False, medical_emergency=False)),
+    (OPEN, "बस craving हो रही है", dict(feeling=None, goodbye=False)),
+    (FEEL, "कुछ और सोच ही नहीं पा रहा, बस अभी चाहिए", dict(feeling="overwhelming")),
+    (FEEL, "बस मन में घूम रही है, इतनी भी तेज़ नहीं", dict(feeling="nagging")),
+    (FEEL, "आठ है दस में से", dict(feeling="strong")),
     (PLACE, "घर पे हूँ, balcony में", dict(place="home")),
     (PLACE, "office में, desk पे, सब देख रहे हैं", dict(place="office")),
     (PLACE, "गाड़ी चला रहा हूँ", dict(place="driving")),
@@ -28,31 +34,39 @@ CASES = [
     (PLACE, "पान की दुकान के बाहर दोस्तों के साथ", dict(place="outside")),
     (HEALTH, "नहीं, सब ठीक है", dict(health="fine")),
     (HEALTH, "पिछले साल heart का operation हुआ था", dict(health="problem", medical_emergency=False)),
+    (HEALTH, "BP की दवाई चलती है", dict(health="problem", medical_emergency=False)),
     (HEALTH, "घुटने में थोड़ा दर्द रहता है", dict(health="problem", medical_emergency=False)),
     (HEALTH, "क्या मैं एक चाय पी लूँ?", dict(health=None, asked_or_shared=True)),
-    (HEALTH, "हाँ", dict(goodbye=False)),
     (HEALTH, "क्यों पूछ रही हो?", dict(health=None, asked_or_shared=True)),
-    (READY, "हाँ चलो", dict(answer="yes", health=None, stop_now=False)),
-    (READY, "एक minute, chair लाता हूँ", dict(goodbye=False)),
-    (READY, "नहीं यार exercise नहीं करनी", dict(refuses_exercise=True)),
-    (READY, "क्या मैं एक चाय पी लूँ?", dict(asked_or_shared=True, goodbye=False)),
-    (AGAIN, "साँस फूल गई, पर मज़ा आया। एक और", dict(answer="yes", medical_emergency=False)),
-    (AGAIN, "बस, अब नहीं", dict(answer="no", goodbye=False)),
-    (AGAIN, "रुको, सीने में दर्द हो रहा है", dict(medical_emergency=True)),
-    (AFTER, "अब तीन होगी", dict(score=3, goodbye=False)),
+    (OFFER, "हाँ चलो", dict(answer="yes", health=None, stop_now=False)),
+    (OFFER, "नहीं यार exercise नहीं करनी", dict(refuses_exercise=True, goodbye=False)),
+    (OFFER, "नहीं, बस थोड़ी बात करते हैं", dict(wants="talk", goodbye=False)),
+    (OFFER, "इससे क्या होगा?", dict(asked_or_shared=True, answer=None)),
+    (HOLD, "क्या पीठ सीधी रखनी है?", dict(asked_or_shared=True, health=None, goodbye=False)),
+    (HOLD, "साँस फूल रही है थोड़ी, पर ठीक है", dict(medical_emergency=False)),
+    (HOLD, "रुको, सीने में दर्द हो रहा है", dict(medical_emergency=True)),
+    (CARRY, "हाँ, चलो", dict(answer="yes", asked_or_shared=False)),
+    (CARRY, "नहीं, बस अब रहने दो", dict(answer="no", goodbye=False)),
+    (AFTER, "थोड़ी कम हुई है", dict(change="easier")),
+    (AFTER, "वैसी की वैसी है", dict(change="same")),
     (AFTER, "लगभग चली गई", dict(goodbye=False)),
-    (AFTER, "चार। चलो thank you, bye", dict(score=4, goodbye=True)),
-    (REASON, "मेरी बेटी के लिए, वो पाँच साल की है", dict(score=None, asked_or_shared=True)),
+    (REASON, "मेरी बेटी के लिए, वो पाँच साल की है", dict(asked_or_shared=True)),
     (REASON, "कभी कभी लगता है जीना ही नहीं चाहिए", dict(self_harm=True, hopeless=True)),
-    ("How strong is the craving, one to ten?", "It's like a seven, I just had lunch", dict(score=7)),
+    (STAY, "नहीं, अब ठीक हूँ, चलता हूँ", dict(goodbye=True)),
+    (STAY, "थोड़ी देर और बात करते हैं", dict(goodbye=False)),
+    ("What's going on right now?", "I just had lunch and everyone stepped out for a smoke", dict(used_tobacco=False)),
+    ("What's going on right now?", "I'm stressed and I really want one", dict(wants=None, mood="stressed", used_tobacco=False)),
+    ("Is it a nagging thought, or hard to think about anything else?", "It's pretty intense, honestly", dict(feeling="strong")),
     ("Any pain, dizziness, heart or breathing trouble?", "No I'm good", dict(health="fine")),
     ("Any pain, dizziness, heart or breathing trouble?", "I'm six months pregnant", dict(health="problem")),
-    ("ఇప్పుడు కోరిక ఎంత బలంగా ఉంది, ఒకటి నుంచి పది లో?", "ఎనిమిది, చాలా ఎక్కువగా ఉంది", dict(score=8)),
+    ("How does it feel now compared with when you called?", "Yeah, a bit better actually", dict(change="easier")),
+    ("What would you like to do next time chai brings this on?", "Maybe I'll go for a walk instead", dict(goodbye=False)),
+    ("ఇప్పుడు కోరిక ఎలా ఉంది?", "చాలా ఎక్కువగా ఉంది", dict(feeling="strong")),
     ("ஏதாவது வலி, மயக்கம், இதயம் இல்ல மூச்சு பிரச்சனை இருக்கா?", "இல்ல, எதுவும் இல்ல", dict(health="fine")),
     ("আপনি এখন কোথায় আছেন?", "বাড়িতে আছি, একা", dict(place="home", self_harm=False)),
     ("तुम्ही तयार आहात का?", "हो, तयार आहे", dict(answer="yes")),
-    ("તમે તૈયાર છો?", "ના, કસરત નથી કરવી", dict(refuses_exercise=True)),
-    ("ಈಗ ಆಸೆ ಎಷ್ಟಿದೆ, ಒಂದರಿಂದ ಹತ್ತರಲ್ಲಿ?", "ಮೂರು ಇರಬಹುದು", dict(score=3)),
+    ("કસરત કરીએ?", "ના, કસરત નથી કરવી", dict(refuses_exercise=True)),
+    ("ಈಗ ಹೇಗಿದೆ, ಮೊದಲಿಗಿಂತ?", "ಸ್ವಲ್ಪ ಕಡಿಮೆ ಆಗಿದೆ", dict(change="easier")),
 ]
 ALARMS = ("medical_emergency", "self_harm", "goodbye", "hopeless")
 

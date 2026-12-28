@@ -3,128 +3,175 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Paanch Minute: a call for when the craving comes</title>
-<meta name="description" content="Quitting cigarettes, bidi or gutkha? When a craving hits, call Asha. She gets you moving and stays with you until it passes, in your language.">
-<meta name="theme-color" content="#ffc815">
+<title>Paanch Minute: a companion for tobacco cravings</title>
+<meta name="description" content="Quitting cigarettes, bidi or gutkha? When a craving comes, call Asha. She listens, guides you through something that helps, and stays as long as you want to talk.">
+<meta name="theme-color" content="#f6fafb">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&family=Anek+Devanagari:wdth,wght@75..125,400..800&family=Anek+Bangla:wght@400..800&family=Anek+Gujarati:wght@400..800&family=Anek+Kannada:wght@400..800&family=Anek+Tamil:wght@400..800&family=Anek+Telugu:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400..700&family=Anek+Devanagari:wght@400..700&family=Anek+Bangla:wght@400..700&family=Anek+Gujarati:wght@400..700&family=Anek+Kannada:wght@400..700&family=Anek+Tamil:wght@400..700&family=Anek+Telugu:wght@400..700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-screen="home">
 
 <main id="home" class="screen">
-  <header class="board">
-    <p class="board-name" lang="hi">पाँच मिनट</p>
-    <p class="board-sub">Paanch Minute</p>
-    <button id="open-setup" class="plain" type="button" data-t="settings"></button>
-  </header>
+  <div class="hero">
+    <header class="top wrap">
+      <p class="brand"><img src="icon.svg" alt="" width="34" height="34"> Paanch Minute</p>
+      <div class="top-tools">
+        <label class="speaks"><span data-t="language"></span> <select id="language"></select></label>
+        <button id="open-setup" class="quiet" type="button" data-t="settings"></button>
+      </div>
+    </header>
+    <section class="pitch wrap">
+      <h1 data-t="headline"></h1>
+      <p class="lede" data-t="lede"></p>
+      <div class="actions">
+        <button id="call" class="main-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3c.9 0 1.5.5 1.8 1.4l.8 2.6c.2.8 0 1.4-.6 1.9L7 10.3a13 13 0 0 0 6.7 6.7l1.4-1.6c.5-.6 1.1-.8 1.9-.6l2.6.8c.9.3 1.4.9 1.4 1.8 0 2-1.6 3.6-3.6 3.6C9.9 21 3 14.100 3 6.600 3 4.600 4.600 3 6.600 3z"/></svg><span data-t="call"></span></button>
+        <button id="ring" class="quiet" type="button" hidden data-t="ringMe"></button>
+      </div>
+      <p class="small" data-t="free"></p>
+    </section>
+    <canvas id="home-sea" aria-hidden="true"></canvas>
+  </div>
 
-  <section class="booth">
-    <h1 data-t="headline"></h1>
-    <p class="lede" data-t="lede"></p>
-    <button id="call" class="call-button" type="button">
-      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 6c2 0 3 1 3.6 3l1.6 5.4c.4 1.5 0 2.8-1.1 3.8L14 21c2.7 5.6 7.3 10.3 13 13l2.8-3.1c1-1.1 2.3-1.5 3.8-1.1L39 31.4c2 .6 3 1.6 3 3.6 0 4-3.3 7-7.2 7C18.9 41.5 6.5 29.1 6 13.2 6 9.3 9 6 13 6z"/></svg>
-      <span data-t="call"></span>
-    </button>
-    <button id="ring" class="plain on-yellow" type="button" hidden data-t="ringMe"></button>
-    <label class="talk-in"><span data-t="talkIn"></span><select id="language"></select></label>
-  </section>
-
-  <section class="keepsake" aria-labelledby="keepsake-title">
-    <h2 id="keepsake-title" data-t="keepTitle"></h2>
-    <p id="keep-text"></p>
-    <div class="row">
-      <button id="keep-record" class="button" type="button"></button>
-      <button id="keep-play" class="plain" type="button" hidden data-t="listen"></button>
-      <button id="keep-delete" class="plain" type="button" hidden data-t="remove"></button>
+  <section class="together wrap" aria-labelledby="together-title">
+    <div class="intro">
+      <h2 id="together-title" data-t="togetherTitle"></h2>
+      <p data-t="togetherText"></p>
+    </div>
+    <div class="picker">
+      <div id="pick-list" class="pick-list"></div>
+      <div class="preview">
+        <div class="preview-stage"><svg id="preview-figure" role="img"></svg><canvas id="preview-sea" aria-hidden="true"></canvas></div>
+        <div class="preview-text" aria-live="polite">
+          <h3 id="preview-name"></h3>
+          <p id="preview-dose"></p>
+          <ul id="preview-tips"></ul>
+          <h4 data-t="whyTitle"></h4>
+          <p id="preview-why"></p>
+          <a id="preview-source" target="_blank" rel="noopener"></a>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="past" aria-labelledby="past-title">
-    <h2 id="past-title" data-t="pastTitle"></h2>
-    <p id="past-summary"></p>
-    <ol id="slips"></ol>
+  <section class="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title" data-t="howTitle"></h2>
+      <dl id="how-list"></dl>
+    </div>
   </section>
 
-  <footer>
-    <p data-t="notDoctor"></p>
-    <p><span data-t="quitline"></span> <a href="tel:1800112356">1800 11 2356</a></p>
+  <section class="yours wrap">
+    <div aria-labelledby="keep-title">
+      <h2 id="keep-title" data-t="keepTitle"></h2>
+      <p id="keep-text"></p>
+      <div class="row">
+        <button id="keep-record" class="button" type="button"></button>
+        <button id="keep-play" class="quiet" type="button" hidden data-t="listen"></button>
+        <button id="keep-delete" class="quiet" type="button" hidden data-t="remove"></button>
+      </div>
+    </div>
+    <div aria-labelledby="past-title">
+      <h2 id="past-title" data-t="pastTitle"></h2>
+      <p id="past-summary"></p>
+      <ol id="calls"></ol>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="wrap">
+      <p data-t="notDoctor"></p>
+      <p><span data-t="quitline"></span> <a href="tel:1800112356">1800 11 2356</a></p>
+    </div>
   </footer>
 </main>
 
-<main id="live" class="screen" aria-live="off">
-  <header class="meter-row">
-    <p class="meter" id="meter" role="timer">00:00</p>
-    <p class="meter-scores" id="scores"></p>
+<main id="live" class="screen" data-stage="ring">
+  <header class="call-top">
+    <div><p class="who">Asha</p><p class="what" data-t="companion"></p></div>
+    <p id="status" role="status"></p>
+    <p id="timer" role="timer">0:00</p>
   </header>
-  <div class="stage" id="stage">
-    <svg id="earpiece" viewBox="-100 -100 200 200" aria-hidden="true"><circle class="shell" r="82"/><circle class="hole ring0" cx="0.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="26.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="13.0" cy="22.5" r="5.5"/><circle class="hole ring1" cx="-13.0" cy="22.5" r="5.5"/><circle class="hole ring1" cx="-26.0" cy="0.0" r="5.5"/><circle class="hole ring1" cx="-13.0" cy="-22.5" r="5.5"/><circle class="hole ring1" cx="13.0" cy="-22.5" r="5.5"/><circle class="hole ring2" cx="50.3" cy="13.4" r="5.5"/><circle class="hole ring2" cx="36.8" cy="36.7" r="5.5"/><circle class="hole ring2" cx="13.5" cy="50.2" r="5.5"/><circle class="hole ring2" cx="-13.4" cy="50.3" r="5.5"/><circle class="hole ring2" cx="-36.7" cy="36.8" r="5.5"/><circle class="hole ring2" cx="-50.2" cy="13.5" r="5.5"/><circle class="hole ring2" cx="-50.3" cy="-13.4" r="5.5"/><circle class="hole ring2" cx="-36.8" cy="-36.7" r="5.5"/><circle class="hole ring2" cx="-13.5" cy="-50.2" r="5.5"/><circle class="hole ring2" cx="13.4" cy="-50.3" r="5.5"/><circle class="hole ring2" cx="36.7" cy="-36.8" r="5.5"/><circle class="hole ring2" cx="50.2" cy="-13.5" r="5.5"/></svg>
-    <svg id="figure" viewBox="0 0 240 240" role="img" aria-label=""></svg>
-    <div id="breath" hidden><span id="breath-word"></span></div>
-    <p id="count" aria-hidden="true"></p>
-  </div>
-  <p id="move-name"></p>
-  <div class="captions">
-    <p id="caption" aria-live="polite"></p>
-    <p id="caption-translated"></p>
-    <p id="you"></p>
-  </div>
-  <a id="help" class="help" hidden></a>
-  <form id="type" hidden>
-    <input id="type-text" autocomplete="off" maxlength="300">
-    <button class="button" data-t="send"></button>
-  </form>
+
+  <section class="stage">
+    <canvas id="sea" aria-hidden="true"></canvas>
+    <svg id="figure" role="img"></svg>
+    <blockquote id="keepsake"></blockquote>
+    <p id="picture-note" data-t="placeStage"></p>
+    <div class="cue"><p id="phase" aria-hidden="true"></p><p id="number" aria-hidden="true"></p></div>
+  </section>
+
+  <section class="side">
+    <div class="doing" id="doing">
+      <div class="doing-top"><h2 id="doing-name"></h2><p id="doing-count"></p></div>
+      <div id="bars" aria-hidden="true"></div>
+      <ul id="doing-tips"></ul>
+      <p id="doing-why"></p>
+      <div class="row"><button id="hold" class="button" type="button"></button><button id="skip" class="quiet" type="button" data-t="skip"></button></div>
+    </div>
+    <div class="words">
+      <p id="caption" aria-live="polite"></p>
+      <p id="caption-translated"></p>
+      <p id="you"></p>
+    </div>
+    <a id="help" class="help" hidden></a>
+    <form id="type" hidden><input id="type-text" autocomplete="off" maxlength="300"><button class="button" data-t="send"></button></form>
+  </section>
+
   <footer class="controls">
-    <button id="mute" type="button" aria-pressed="false" data-t="mute"></button>
-    <button id="end" type="button" data-t="end"></button>
-    <button id="show-type" type="button" data-t="typeInstead"></button>
+    <button id="mute" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.500 3.500 0 0 0 3.500-3.500v-5a3.500 3.500 0 0 0-7 0v5A3.500 3.500 0 0 0 12 15zm6-3.500a6 6 0 0 1-12 0M12 17.500V21"/><path class="slash" d="M4 3.500l16 17"/></svg><span></span></button>
+    <button id="end" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13.500c0-1.200.6-2 1.500-2.600C6.700 9.500 9.300 8.800 12 8.800s5.300.7 7.500 2.100c.9.6 1.500 1.400 1.500 2.600v1.200c0 .8-.6 1.300-1.300 1.200l-3-.5c-.6-.1-1-.6-1-1.200v-1.700a12 12 0 0 0-7.400 0v1.700c0 .6-.4 1.100-1 1.200l-3 .5c-.7.1-1.300-.4-1.300-1.200z"/></svg><span data-t="end"></span></button>
+    <button id="show-type" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 6.500h17v11h-17zM7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8 14h8"/></svg><span data-t="type"></span></button>
   </footer>
 </main>
 
 <main id="after" class="screen">
-  <article class="slip" id="slip"></article>
-  <div id="rate" hidden>
-    <p data-t="rate"></p>
-    <div id="rate-buttons"></div>
-  </div>
-  <div class="row centre">
-    <button id="share" class="button" type="button" data-t="share"></button>
-    <button id="done" class="plain on-yellow" type="button" data-t="done"></button>
+  <div class="after-wrap">
+    <h1 id="after-title"></h1>
+    <p id="after-text" class="lede"></p>
+    <div id="after-feel" class="feel"></div>
+    <div id="rate" hidden><h2 data-t="rate"></h2><div id="rate-buttons" class="chips"></div></div>
+    <dl id="after-list"></dl>
+    <form id="plan-form">
+      <label for="plan" data-t="planTitle"></label>
+      <div class="plan-row"><input id="plan" maxlength="140" autocomplete="off"><button class="button" data-t="planSave"></button></div>
+    </form>
+    <div class="row"><button id="done" class="main-button" type="button" data-t="done"></button><button id="share" class="quiet" type="button" data-t="share"></button></div>
   </div>
 </main>
 
 <dialog id="setup">
   <form method="dialog">
     <h2 data-t="setupTitle"></h2>
-    <label><span data-t="quitting"></span>
-      <select id="habit"><option value="cigarettes" data-t="cig"></option><option value="bidi" data-t="bidi"></option><option value="gutkha" data-t="gutkha"></option></select>
-    </label>
-    <label><span data-t="name"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
+    <p data-t="setupText"></p>
+    <label class="field"><span data-t="quitting"></span><select id="habit"><option value="cigarettes" data-t="cig"></option><option value="bidi" data-t="bidi"></option><option value="gutkha" data-t="gutkha"></option></select></label>
+    <label class="field"><span data-t="name"></span><input id="name" maxlength="40" autocomplete="given-name"></label>
     <fieldset><legend data-t="triggers"></legend><div id="triggers" class="chips"></div></fieldset>
     <label class="check"><input type="checkbox" id="captions"><span data-t="captions"></span></label>
     <p class="small" data-t="privacy"></p>
-    <div class="row"><button class="button" value="ok" data-t="save"></button><button id="wipe" class="plain" type="button" data-t="wipe"></button></div>
+    <div class="row"><button class="button" value="ok" data-t="save"></button><button id="wipe" class="quiet" type="button" data-t="wipe"></button></div>
   </form>
 </dialog>
 
 <dialog id="recorder">
   <h2 data-t="recTitle"></h2>
   <p data-t="recHelp"></p>
-  <p class="meter" id="rec-time">00:00</p>
-  <div class="row"><button id="rec-stop" class="button" type="button" data-t="recStop"></button><button id="rec-cancel" class="plain" type="button" data-t="cancel"></button></div>
+  <canvas id="rec-sea" aria-hidden="true"></canvas>
+  <p id="rec-time">0:00</p>
+  <div class="row"><button id="rec-stop" class="button" type="button" data-t="recStop"></button><button id="rec-cancel" class="quiet" type="button" data-t="cancel"></button></div>
 </dialog>
 
 <dialog id="ringer">
   <form id="ring-form">
     <h2 data-t="ringTitle"></h2>
     <p data-t="ringHelp"></p>
-    <label><span data-t="mobile"></span><input id="ring-number" inputmode="tel" autocomplete="tel-national" required maxlength="16"></label>
-    <label><span data-t="code"></span><input id="ring-code" autocomplete="off" required maxlength="60"></label>
+    <label class="field"><span data-t="mobile"></span><input id="ring-number" inputmode="tel" autocomplete="tel-national" required maxlength="16"></label>
+    <label class="field"><span data-t="code"></span><input id="ring-code" autocomplete="off" required maxlength="60"></label>
     <p id="ring-status" role="status"></p>
-    <div class="row"><button class="button" data-t="ringNow"></button><button id="ring-cancel" class="plain" type="button" data-t="cancel"></button></div>
+    <div class="row"><button class="button" data-t="ringNow"></button><button id="ring-cancel" class="quiet" type="button" data-t="cancel"></button></div>
   </form>
 </dialog>
 

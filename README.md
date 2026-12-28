@@ -1,36 +1,63 @@
 # Paanch Minute (पाँच मिनट)
 
-**When a tobacco craving hits, call Asha. She gets you moving, counts every rep with you, and stays on the line until it passes, in your language.**
+**When a tobacco craving hits, call Asha. She listens, guides you through something that helps and tells you why, and stays for as long as you want to talk.**
+
+**Try it now: https://paanch-minute-822987556610.asia-south1.run.app** (no sign-up; if you can't speak, you can type)
 
 Built for the Sarvam Year-End Hackathon, "Hit the Gym" track.
 
-![The five screens of a call: home, talking, squats, breathing, and the call slip](docs/screens.png)
+![Home page, chair squats, an exercise on hold, slow breathing, riding the wave, and the summary after a call](docs/screens.png)
 
-India has about 267 million tobacco users. A craving is short, often only minutes, but it arrives when you are alone, busy, or standing outside the shop with friends. Apps ask you to open a tracker. Asha is a phone call: one tap, she picks up, and the workout is the distraction.
+India has about 267 million tobacco users. A craving usually fades within minutes, but it arrives when you are alone, stressed, or standing outside the shop with friends. Most quitting apps give you a tracker to fill in. Asha is a voice: one tap, she picks up, and you get through it together.
 
 ## What a call is like
 
-1. **"How strong is it, one to ten?"** Then where you are, and a quick health check.
-2. **A move that fits the place.** Squats at home, a palm press at your office desk that nobody notices, calf raises outside. Asha counts eight reps with you on a steady beat, and a figure on screen moves with the count.
-3. **Slow breathing** together.
-4. **Your own voice.** On a good day you record why you are quitting, or your child does. In the middle of the craving, Asha plays it back to you.
-5. **"And now?"** You get a printed call slip: craving 8 → 3, 8 reps, tobacco: none. If it is still high, she offers to stay.
+> **You:** I just had lunch and I really want a cigarette, it's quite strong.
+> **Asha:** That post-lunch urge can feel really intense. Where are you right now?
+> **You:** I'm at home.
+> **Asha:** A short burst of movement tends to take the edge off a craving. Want to try eight slow squats with a chair behind you, with me?
+>
+> *Three squats in:*
+> **You:** How low should I go?
+> **Asha** *(the exercise pauses)*: Go only as low as feels comfortable. Shall we carry on from there?
+> *She picks up at the fourth squat.*
 
-You can interrupt her, change the subject, refuse to exercise, or just talk.
+That is from a real test call on the live site, slightly shortened.
 
-## Why it is more than a prompt around a voice bot
+- **She never asks for a score.** You say how it feels, in your own words.
+- **She offers, with the reason, and you choose.** Say no, and she suggests something else or simply talks.
+- **Speak in the middle of an exercise and she stops**, answers you, and continues from the same count. Panting or counting along does not interrupt it.
+- **She plays your own voice back to you.** On a good day, you or your child record why you are quitting. When the craving loosens, you hear it.
+- **You leave with one small plan** for the next time that trigger comes. She asks about it when you call again.
 
-**Code runs the call; the model does the talking.** Every turn goes through three steps:
+## Why these exercises
+
+Each exercise has its reason on screen, with a link to the study behind it.
+
+| What you do | Why it is here |
+|---|---|
+| Chair squats, wall push-ups, brisk march, brisk walk | Short bouts of activity reduced cravings while people moved and for a while after ([review, 2013](https://pubmed.ncbi.nlm.nih.gov/22861822/); [19 trials pooled, 2014](https://researchportal.plymouth.ac.uk/en/publications/the-acute-effects-of-physical-activity-on-cigarette-cravings-expl-2/)) |
+| Palm press, seated leg hold | Five minutes of tensing muscles in a chair eased the desire to smoke ([60 smokers, 2006](https://www.stir.ac.uk/research/hub/publication/498611)). Nobody at the next desk notices. A smaller pilot found no clear difference |
+| Slow breathing | Yogic breathing reduced cravings right after the exercise, though not a day later ([96 smokers, 2013](https://link.springer.com/doi/10.1007/s00213-012-2876-9)) |
+| Riding the wave | Watching an urge without fighting it did not make it weaker, but students smoked less over the next week ([2009](https://pubmed.ncbi.nlm.nih.gov/20025372/)) |
+| Picturing a place | Loading the mind's eye weakens a craving. The study used three minutes of Tetris ([31 people, 2015](https://researchportal.plymouth.ac.uk/en/publications/playing-tetris-decreases-drug-and-other-cravings-in-real-world-se-2/)); we use a remembered place |
+| "Next time, I will..." | If-then plans helped more people quit in a review of trials ([2019](https://pubmed.ncbi.nlm.nih.gov/31414843/)) |
+
+Asha's manner follows motivational interviewing, the way many tobacco counsellors work: listen first, ask before suggesting, and leave the decision with the person.
+
+**What we do not claim.** These studies are mostly small and mostly about the craving in front of you. A [2023 meta-analysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC10442508/) found that exercise did not significantly improve long-term quit rates. Asha helps with this craving. She is not treatment.
+
+## Code runs the call, the model does the talking
 
 | Step | Who | What |
 |---|---|---|
-| Understand | Sarvam 105B Conversations with a JSON schema | Reads the caller's words into a small form: score, place, health, distress and so on (about 0.25 s) |
+| Understand | Sarvam 105B Conversations with a JSON schema | Reads the caller's words into a small form: how the craving feels, place, health, distress and so on |
 | Decide | Plain Python, [`app/brain.py`](app/brain.py) | Picks the next step. It cannot be talked out of the safety rules |
 | Speak | Sarvam 105B Conversations, then Bulbul | Phrases that one step warmly, in the caller's language |
 
-**The beat is real.** Reps are timed by the server, not by a language model guessing at pauses. In our test calls the gap between counts stayed within 0.03 s of its target. Panting or counting along does not stop the exercise. "Ruko" or "dard" does.
+**The beat is real.** Repetitions are timed by the server, not by a language model guessing at pauses, and the figure on screen moves with the count.
 
-**It is quick.** Across our simulated voice calls, the median time from the end of the caller's voice to the first sound of Asha's was about **1.3 seconds**.
+**It is quick.** In eight test calls to the live site, the median time from the end of the caller's voice to the first sound of Asha's was about **1.35 seconds** (40 replies, slowest 2.4).
 
 ## Sarvam at the centre
 
@@ -41,26 +68,26 @@ You can interrupt her, change the subject, refuse to exercise, or just talk.
 | **Sarvam 105B Conversations** | Understands each turn, and phrases each reply | [`app/brain.py`](app/brain.py) |
 | **Bulbul v4 Flash**, streaming | Asha's voice in eight languages, plus the counting and breathing cues | [`Voice` in `app/sarvam.py`](app/sarvam.py) |
 | **Sarvam Translate** | Live English captions, so family (or a judge) can follow a Tamil call | [`_translate` in `app/session.py`](app/session.py) |
-| **Voice Agents**, Instant Outbound | "Ring my phone": the same companion over an ordinary phone call | [`app/phone.py`](app/phone.py), [`agent/`](agent) |
 
-**Languages:** Hindi, English, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada.
+Written but not yet used on a real call: ringing the caller's phone through **Voice Agents** ([`app/phone.py`](app/phone.py), [`agent/`](agent)). It stays hidden in the app until it is set up.
+
+**Languages:** English (default), Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada. The page itself is in English and Hindi.
 
 ## Safety
 
 - Exercise starts only after a clear "nothing is wrong" to the health question. A dodge, a joke or "can I have a chai?" does not count.
-- Any heart problem, surgery, pregnancy or pain means no exercise for the rest of the call, only breathing and talking.
+- Any heart or blood pressure problem, surgery, pregnancy or pain means no exercise for the rest of the call, only breathing and talking.
 - Chest pain stops everything. Asha says a fixed line, the screen shows a 112 button, and exercise never resumes in that call.
-- If someone sounds hopeless, the workout is dropped and Asha listens. If they mention not wanting to live, she gives Tele-MANAS (14416) and does not hang up on silence.
+- How to get into position with a chair or a wall is fixed wording in every language, because a mistranslated "behind" is dangerous.
+- If someone sounds hopeless, the exercise is dropped and Asha listens. If they mention not wanting to live, she gives Tele-MANAS (14416) and does not hang up on silence.
 - No advice on medicine or nicotine doses; she points to a doctor or the National Tobacco Quitline (1800 11 2356).
 - The app shows no cigarettes, smoke or flames, because seeing them can start a craving.
 
 These rules live in code and have tests that run without any API: [`tests/test_brain.py`](tests/test_brain.py).
 
-**What we do not claim.** Research finds that a short bout of exercise eases a craving in the moment ([2007 review](https://pubmed.ncbi.nlm.nih.gov/17286639/)), but a [2023 meta-analysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC10442508/) found no significant improvement in long-term quit rates. Asha helps with this craving. She is not treatment.
-
 ## Privacy
 
-There are no accounts and no database. Your settings, recording and call slips stay in your browser, and "Delete everything" clears them. During a call, audio goes through this server to Sarvam and is not saved here. A recording is sent once to be turned into words.
+There are no accounts and no database. Your settings, recording and call summaries stay in your browser, and "Delete everything" clears them. During a call, audio goes through this server to Sarvam and is not saved here. A recording is sent once to be turned into words.
 
 ## Run it
 
@@ -75,28 +102,33 @@ cp .env.example .env                             # then add SARVAM_API_KEY
 .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 
-Open http://localhost:8000 and tap the red button. No microphone? Use "Type" during the call.
+Open http://localhost:8000 and tap **Call Asha**.
 
-To put it online, any host that runs Docker and WebSockets works. For Render: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Vidhaankhare16/paanch-minute)
+**Put it online.** The live site runs on Google Cloud Run in Mumbai, with the key in Secret Manager:
 
-"Ring my phone" is optional and stays hidden until the Voice Agents settings in `.env.example` are filled in. It needs an access code and accepts only Indian mobile numbers, with a daily limit for each one, so it cannot be used to pester people.
+```bash
+printf %s "$SARVAM_API_KEY" | gcloud secrets create sarvam-key --data-file=-
+gcloud run deploy paanch-minute --source . --region asia-south1 --allow-unauthenticated \
+  --timeout 3600 --max-instances 1 --set-secrets SARVAM_API_KEY=sarvam-key:latest
+```
+
+The service account that runs it needs the Secret Manager Secret Accessor role on that secret. Keep it at one instance, because the daily usage limit is counted in memory. Any host with Docker and WebSockets also works; [`render.yaml`](render.yaml) is there for Render.
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest                    # rules and phone limits, no API needed
-python -m tests.live_understand     # 39 real caller lines through the model
+python -m pytest                    # rules, voice recovery and phone limits, no API needed
+python -m tests.live_understand     # 49 sample caller lines through the model
 python -m tests.live_call           # whole calls: a synthetic caller speaks, interrupts, panics (server must be running)
 ```
 
-`live_call` is how we tuned the app: Bulbul plays the caller, the audio goes in at microphone speed, and the script prints the transcript, the beat and each reply time.
+`live_call` is how we tuned the app: Bulbul plays the caller, the audio goes in at microphone speed, and the script prints the transcript, the beat and each reply time. Set `CALL_HOST` to test a deployed copy.
 
 ## Known limits
 
 - It has been tested with synthetic callers, not yet with a group of people who are quitting.
-- "Ring my phone" is written and unit-tested, but has not placed a real call yet.
-- The fixed lines in languages other than Hindi and English still need a native speaker's review.
+- The fixed lines in languages other than Hindi and English still need a native speaker's review. We checked the exercise instructions by translating them back.
 - Use a phone or laptop with echo cancellation, or earphones, so Asha does not hear herself.
 
 MIT licence. The turn-taking ideas (ignoring "hmm", never cutting a caller short) come from lessons learned on our earlier project, Kisan Setu; the code here is new.

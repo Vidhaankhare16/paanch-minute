@@ -1,19 +1,23 @@
 import { STRINGS } from "./strings.js";
+import { EXERCISES, GROUPS, SOURCES } from "./exercises.js";
 import { Figure } from "./figure.js";
+import { Sea } from "./sea.js";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const make = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? "" }, props);
 
-// ------------------------------------------------------------------ what this phone remembers
+// ------------------------------------------------------------------ what this device remembers
 
 const store = {
-  get: (k, d) => { try { return JSON.parse(localStorage.getItem("pm." + k)) ?? d; } catch { return d; } },
-  set: (k, v) => localStorage.setItem("pm." + k, JSON.stringify(v)),
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem("pm2." + k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem("pm2." + k, JSON.stringify(v)),
 };
-let me = store.get("me", { language: "hi-IN", habit: "cigarettes", name: "", triggers: [], captions: false, reason: "" });
+const NEW = { language: "en-IN", habit: "cigarettes", name: "", triggers: [], captions: true, reason: "", plan: "" };
+let me = { ...NEW, ...store.get("me", {}) };
 let calls = store.get("calls", []);
-let config = { languages: [], moves: {}, phone: false };
+let config = { languages: [], phone: false };
 
 const keepsake = {
   async db() {
@@ -35,24 +39,37 @@ let recording = null;
 
 // ------------------------------------------------------------------ words on screen
 
-let t = STRINGS.en;
+let t = STRINGS.en, moves = EXERCISES.en;
 function paintWords() {
   const ui = me.language === "hi-IN" ? "hi" : "en";
-  t = STRINGS[ui];
+  t = STRINGS[ui]; moves = EXERCISES[ui];
   document.documentElement.lang = ui;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
-  $("type-text").placeholder = t.typeHere;
-  $("type-text").setAttribute("aria-label", t.typeHere);
-  $("triggers").innerHTML = "";
-  STRINGS.en.triggerList.forEach((value, i) => {
-    const label = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span");
-    box.type = "checkbox"; box.value = value; box.checked = me.triggers.includes(value); text.textContent = t.triggerList[i];
-    label.append(box, text); $("triggers").append(label);
-  });
+  $("type-text").placeholder = t.typeHere; $("type-text").setAttribute("aria-label", t.typeHere); $("plan").placeholder = t.planHint;
+  $("triggers").replaceChildren(...STRINGS.en.triggerList.map((value, i) => {
+    const label = document.createElement("label"), box = make("input", "", { type: "checkbox", value, checked: me.triggers.includes(value) });
+    label.append(box, make("span", t.triggerList[i]));
+    return label;
+  }));
+  $("how-list").replaceChildren(...t.how.map(([title, text], i) => {
+    const div = document.createElement("div"), dd = make("dd", text);
+    if (i === t.how.length - 1) dd.append(" ", make("a", t.planSource, { href: "https://pubmed.ncbi.nlm.nih.gov/31414843/", target: "_blank", rel: "noopener" }));
+    div.append(make("dt", title), dd);
+    return div;
+  }));
+  $("pick-list").replaceChildren(...GROUPS.map(([group, ids]) => {
+    const div = document.createElement("div");
+    div.append(make("h3", t.groups[group]), ...ids.map((id) => { const b = make("button", moves[id].name, { type: "button", className: "pick", onclick: () => preview(id, true) }); b.dataset.id = id; return b; }));
+    return div;
+  }));
+  preview(shown);
   paintHome();
 }
 
-function show(screen) { document.body.dataset.screen = screen; scrollTo(0, 0); }
+function show(screen) {
+  document.body.dataset.screen = screen; scrollTo(0, 0);
+  if (screen === "home") { homeSea.start(); preview(shown); } else { homeSea.stop(); previewSea.stop(); previewFigure.hide(); }
+}
 
 let toastTimer;
 function toast(text) {
@@ -60,13 +77,32 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 5000);
 }
 
-const wentDown = (c) => c.before && c.after && c.after < c.before;
+// The library on the home page: the same coach and the same water as in a call.
+const homeSea = new Sea($("home-sea"), { mode: "home", rest: 0.32 }), previewSea = new Sea($("preview-sea"), { rest: 0.3 }), previewFigure = new Figure($("preview-figure"));
+let shown = "chair_squats", loop;
+function preview(id, tapped) {
+  shown = id;
+  for (const b of $("pick-list").querySelectorAll(".pick")) b.setAttribute("aria-pressed", b.dataset.id === id);
+  if (tapped) $("pick-list").querySelector(`[data-id=${id}]`).scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  const e = moves[id], body = Figure.can(id);
+  $("preview-name").textContent = e.name; $("preview-dose").textContent = e.dose; $("preview-why").textContent = e.why;
+  $("preview-tips").replaceChildren(...e.tips.map((x) => make("li", x)));
+  $("preview-source").textContent = `${SOURCES[id].who} (${SOURCES[id].what})`; $("preview-source").href = SOURCES[id].url;
+  $("preview-figure").style.display = body ? "" : "none"; $("preview-sea").style.display = body ? "none" : "";
+  clearInterval(loop);
+  if (body) { previewSea.stop(); if (previewFigure.id !== id) previewFigure.show(id); $("preview-figure").setAttribute("aria-label", e.name); return; }
+  previewFigure.hide(); previewSea.set(id === "slow_breathing" ? "breath" : id === "urge_surfing" ? "wave" : "voice"); previewSea.start();
+  let n = 0;
+  const next = () => { if (id === "slow_breathing") previewSea.breath(n++ % 2 ? "out" : "in", 4.500); else if (id === "urge_surfing") previewSea.wave((n++ % 6) + 1, 3); };
+  if (id !== "picture") { next(); loop = setInterval(next, id === "slow_breathing" ? 4700 : 3000); }
+}
 
-function bestMove() {
-  const drops = {};
-  for (const c of calls) if (c.move && c.before && c.after) (drops[c.move] ??= []).push(c.before - c.after);
-  const ranked = Object.entries(drops).map(([m, d]) => [m, d.reduce((a, b) => a + b) / d.length]).sort((a, b) => b[1] - a[1]);
-  return ranked[0]?.[1] > 0 ? ranked[0][0] : null;
+const eased = (c) => (c.change ? c.change === "easier" : !!c.after && (c.after <= 2 || (c.before && c.after < c.before)));
+
+function best() {
+  const wins = {};
+  for (const c of calls) if (eased(c)) for (const id of Object.keys(c.did || {})) wins[id] = (wins[id] || 0) + 1;
+  return Object.entries(wins).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 function usualHour() {
@@ -80,23 +116,21 @@ function usualHour() {
 function paintHome() {
   $("ring").hidden = !config.phone;
   $("keep-text").textContent = recording ? (me.reason ? `“${me.reason}”` : t.keepHas) : t.keepEmpty;
+  $("keep-text").classList.toggle("said", !!(recording && me.reason));
   $("keep-record").textContent = recording ? t.again : t.record;
   $("keep-play").hidden = $("keep-delete").hidden = !recording;
-  const down = calls.filter(wentDown).length, best = bestMove(), hour = usualHour();
+  const top = best(), hour = usualHour();
   $("past-summary").textContent = calls.length
-    ? [t.pastSummary(down, Math.round(calls.reduce((s, c) => s + c.seconds, 0) / 60), calls.reduce((s, c) => s + (c.reps || 0), 0)),
-       calls.length >= 3 && best && t.works(config.moves[best] || best), hour && t.hour(hour)].filter(Boolean).join(" ")
-    : t.pastEmpty;
-  $("slips").replaceChildren(...calls.slice(-12).reverse().map((c) => {
-    const li = document.createElement("li"), when = document.createElement("time"), score = document.createElement("strong"), long = document.createElement("span");
-    when.dateTime = new Date(c.at).toISOString();
-    when.textContent = new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-    score.textContent = c.before ? (c.after ? `${c.before} → ${c.after}` : `${c.before}`) : "–";
-    long.textContent = clock(c.seconds);
-    li.append(when, score, long);
+    ? [t.pastSummary(calls.length, calls.filter(eased).length), calls.length >= 3 && top && t.works(moves[top].name), hour && t.hour(hour)].filter(Boolean).join(" ") : t.pastEmpty;
+  $("calls").replaceChildren(...calls.slice(-5).reverse().map((c) => {
+    const li = document.createElement("li"), did = Object.keys(c.did || {}).map((id) => moves[id]?.name).filter(Boolean).join(", ");
+    li.append(make("time", new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), { dateTime: new Date(c.at).toISOString() }),
+      make("span", [c.trigger && sentence(c.trigger), did, feelingNow(c)].filter(Boolean).join(". ") || t.talked(clock(c.seconds))));
     return li;
   }));
 }
+const sentence = (x) => x[0].toUpperCase() + x.slice(1);
+const feelingNow = (c) => (c.change ? t.changes[c.change] : c.after ? t.feelings[c.after] : "");
 
 // ------------------------------------------------------------------ sound
 
@@ -125,11 +159,11 @@ function wav(blocks) {
   return new Blob([head, ...blocks], { type: "audio/wav" });
 }
 
-async function playRecording() {
+async function playRecording(to) {
   if (!recording) return;
   const ac = await audioContext(), source = ac.createBufferSource();
   source.buffer = await ac.decodeAudioData(await recording.arrayBuffer());
-  source.connect(ac.destination); source.start();
+  source.connect(to || ac.destination); source.start();
   await Promise.race([new Promise((r) => { source.onended = r; }), sleep(source.buffer.duration * 1000 + 1500)]);
 }
 
@@ -145,19 +179,31 @@ function ringTone(ac) {
   return () => { gain.disconnect(); a.stop(); b.stop(); };
 }
 
+// A soft step sound that keeps the pace while marching or walking.
+function metronome(ac, bpm) {
+  let next = ac.currentTime + 0.1, n = 0;
+  const timer = setInterval(() => {
+    while (next < ac.currentTime + 0.3) {
+      const osc = ac.createOscillator(), gain = ac.createGain();
+      osc.frequency.value = n++ % 2 ? 196 : 247; gain.gain.setValueAtTime(0.0001, next); gain.gain.exponentialRampToValueAtTime(0.12, next + 0.008); gain.gain.exponentialRampToValueAtTime(0.0001, next + 0.11);
+      osc.connect(gain); gain.connect(ac.destination); osc.start(next); osc.stop(next + 0.12); next += 60 / bpm;
+    }
+  }, 80);
+  return () => clearInterval(timer);
+}
+
 // ------------------------------------------------------------------ the call
 
-const figure = new Figure($("figure"));
+const figure = new Figure($("figure")), sea = new Sea($("sea"), { mode: "voice", rest: 0.36 });
+const WATER = { breath: "breath", wave: "wave" };
 
 class LiveCall {
   async start() {
-    this.line = 0; this.next = 0; this.sources = new Set(); this.muted = false; this.began = 0; this.closed = false; this.level = 0;
-    this.scores = {};
-    show("live"); this.stage("ring");
-    $("caption").textContent = t.connecting; $("caption").lang = document.documentElement.lang;
-    for (const id of ["caption-translated", "you", "count", "move-name", "scores"]) $(id).textContent = "";
-    $("meter").textContent = "00:00"; $("help").hidden = true; $("type").hidden = true;
-    $("mute").textContent = t.mute; $("mute").setAttribute("aria-pressed", "false"); $("mute").disabled = false;
+    Object.assign(this, { line: 0, next: 0, sources: new Set(), muted: false, began: 0, closed: false, level: 0, feeling: {}, doing: null });
+    show("live"); this.stage("talk"); this.status("connecting"); sea.set("voice"); sea.start();
+    for (const id of ["caption", "caption-translated", "you"]) $(id).textContent = "";
+    $("timer").textContent = "0:00"; $("help").hidden = true; $("type").hidden = true;
+    $("mute").querySelector("span").textContent = t.mute; $("mute").setAttribute("aria-pressed", "false"); $("mute").disabled = false;
     const ac = await audioContext();
     this.out = ac.createGain(); this.analyser = ac.createAnalyser(); this.analyser.fftSize = 512;
     this.out.connect(this.analyser); this.analyser.connect(ac.destination);
@@ -174,11 +220,11 @@ class LiveCall {
     this.ws.binaryType = "arraybuffer";
     this.ws.onopen = () => this.ws.send(JSON.stringify({ type: "start", language: me.language, profile: {
       name: me.name, habit: me.habit, reason: me.reason, triggers: me.triggers, has_recording: !!recording,
-      best_move: bestMove(), beaten: calls.filter(wentDown).length, captions_in: me.captions && me.language !== "en-IN" ? "en-IN" : null,
+      best: best(), calls: calls.length, last_plan: me.plan, captions_in: me.captions && me.language !== "en-IN" ? "en-IN" : null,
     } }));
     this.ws.onmessage = (e) => (typeof e.data === "string" ? this.event(JSON.parse(e.data)) : this.sound(e.data));
     this.ws.onclose = () => { if (!this.result) this.finish(null); };
-    this.timer = setInterval(() => { if (this.began) $("meter").textContent = clock((Date.now() - this.began) / 1000); }, 250);
+    this.timer = setInterval(() => { if (this.began) $("timer").textContent = clock((Date.now() - this.began) / 1000); }, 250);
     this.pulse();
   }
 
@@ -195,31 +241,96 @@ class LiveCall {
 
   hush() { for (const s of this.sources) s.stop(); this.sources.clear(); this.next = 0; }
 
-  stage(name) { $("stage").dataset.is = name; $("breath").hidden = name !== "breathe"; if (name !== "move") { figure.hide(); $("count").textContent = ""; $("move-name").textContent = ""; } }
+  stage(name) { $("live").dataset.stage = name; }
+  status(key) { this.now = key; $("status").textContent = t[key]; $("live").dataset.state = key === "onHold" ? "hold" : ""; }
+
+  talk() {
+    this.doing = null; this.tick?.(); this.tick = null; figure.hide(); this.phase(""); this.stage("talk"); this.status("listening");
+    if (sea.mode !== "voice") sea.set("voice");
+  }
+
+  phase(word, number = "") { $("phase").textContent = word; $("number").textContent = number; }
+
+  // One segment per repetition, breath or hold; the current one fills in time.
+  bars(done, seconds = 0, start = 0) {
+    [...$("bars").children].forEach((bar, i) => {
+      bar.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+      bar.style.setProperty("--full", i < done ? 1 : i === done ? start : 0);
+      if (i === done && seconds) bar.animate([{ transform: `scaleX(${start})` }, { transform: "scaleX(1)" }], { duration: seconds * 1000, fill: "forwards", pseudoElement: "::before" });
+    });
+  }
+
+  // The position is shown while Asha explains it, before anything is counted.
+  exercise(e) {
+    const words = moves[e.id], water = WATER[e.kind];
+    if (this.doing?.id !== e.id) {
+      $("doing-name").textContent = words.name; $("doing-why").textContent = words.why;
+      $("doing-tips").replaceChildren(...words.tips.map((x) => make("li", x)));
+      $("bars").replaceChildren(...Array.from({ length: e.kind === "pace" ? 1 : e.of }, () => document.createElement("i")));
+      if (water) sea.set(water); else { figure.show(e.id); $("figure").setAttribute("aria-label", words.name); }
+      this.phase(water ? "" : t.ready);
+    }
+    this.doing = e; this.stage(water ? "water" : "body"); this.status("withYou"); this.held(false);
+    $("doing-count").textContent = e.done ? this.howFar(e.done) : words.dose;
+    if (!e.resuming) { this.bars(0); $("you").textContent = ""; }
+  }
+
+  howFar(n) { return this.doing.kind === "pace" ? clock(Math.max(0, this.doing.of - n)) : t.count(n, this.doing.of); }
+
+  held(on) { $("hold").textContent = on ? t.resume : t.pause; $("hold").dataset.on = on ? "1" : ""; }
+
+  beat(e) {
+    if (!this.doing) return;
+    this.status("withYou"); this.held(false);
+    const { id, kind } = this.doing;
+    clearTimeout(this.half);
+    if (kind === "pace") {
+      figure.beat(e); this.tick?.(); this.tick = metronome(ctx, e.bpm); this.phase(t.phases.pace); this.bars(0, e.seconds, e.n / e.of);
+      const ends = Date.now() + e.seconds * 1000;
+      clearInterval(this.count); this.count = setInterval(() => { if (this.doing?.kind === "pace" && this.now === "withYou") $("doing-count").textContent = clock(Math.max(0, (ends - Date.now()) / 1000)); }, 250);
+      return;
+    }
+    $("doing-count").textContent = t.count(e.n, e.of);
+    if (kind === "reps") {
+      const words = id === "wall_pushups" ? t.pushPhases : t.phases.rep;
+      figure.beat(e); this.phase(words[0], e.n); this.bars(e.n - 1, e.seconds);
+      this.half = setTimeout(() => { $("phase").textContent = words[1]; }, e.seconds * 520);
+      $("number").animate([{ transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" }); navigator.vibrate?.(30);
+    } else if (kind === "hold") {
+      figure.beat(e); this.phase(e.phase === "on" ? (id === "leg_hold" ? t.phases.on_leg : t.phases.on) : t.phases.off, e.phase === "on" ? e.n : "");
+      if (e.phase === "on") { this.bars(e.n - 1, e.seconds); navigator.vibrate?.(60); } else this.bars(e.n);
+    } else if (kind === "breath") {
+      sea.breath(e.phase, e.seconds); this.phase(t.phases[e.phase]);
+      if (e.phase === "in") this.bars(e.n - 1, e.seconds + 6);
+    } else if (kind === "wave") { sea.wave(e.n, e.seconds); this.bars(e.n - 1, e.seconds); }
+  }
+
+  paused(e) {
+    clearTimeout(this.half); clearInterval(this.count); this.tick?.(); this.tick = null; figure.hold(); sea.hold();
+    this.status("onHold"); this.held(true); this.phase(t.paused); this.bars(this.doing?.kind === "pace" ? 0 : e.done, 0, this.doing?.kind === "pace" ? e.done / e.of : 0);
+    if (this.doing) $("doing-count").textContent = this.doing.kind === "pace" ? this.howFar(e.done) : t.pausedAt(e.done, e.of);
+  }
 
   event(e) {
     switch (e.type) {
-      case "live": this.live = true; this.began = Date.now(); this.stopRing?.(); this.stopRing = null; this.stage("talk"); break;
+      case "live": this.live = true; this.began = Date.now(); this.stopRing?.(); this.stopRing = null; this.status("listening"); break;
       case "line":
-        this.line = e.id; $("caption").lang = me.language; $("caption").textContent = e.text; $("caption-translated").textContent = ""; $("you").textContent = "";
+        this.line = e.id; $("caption").lang = me.language; $("caption").textContent = e.text; $("caption-translated").textContent = "";
         break;
       case "translation": if (e.who === "asha" && e.id === this.line) $("caption-translated").textContent = e.text; break;
-      case "clear": this.line = e.id; this.hush(); this.stage("talk"); break;
+      case "clear": this.line = e.id; this.hush(); break;
+      case "thinking": if (!this.doing) this.status("thinkingNow"); break;
       case "partial": case "heard": $("you").lang = me.language; $("you").textContent = e.text; break;
-      case "score":
-        this.scores = e;
-        $("scores").textContent = e.before ? (e.after ? `${e.before} → ${e.after}` : `${e.before}/10`) : "";
-        break;
-      case "move": this.stage("move"); figure.show(e.id, e.beat); $("move-name").textContent = e.name; $("figure").setAttribute("aria-label", e.name); break;
-      case "count": figure.count(e.n); $("count").textContent = e.n; $("count").animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 300 }); navigator.vibrate?.(30); break;
-      case "move_done": case "breathe_done": this.stage("talk"); break;
-      case "breathe":
-        this.stage("breathe"); $("breath-word").textContent = t[e.phase];
-        $("breath").style.setProperty("--time", `${e.seconds}s`); $("breath").dataset.phase = e.phase;
-        break;
+      case "feeling": this.feeling = e; break;
+      case "step": if (e.name === "picture") this.stage("picture"); else if (!this.doing && $("live").dataset.stage !== "talk") this.talk(); break;
+      case "exercise": this.exercise(e); break;
+      case "beat": this.beat(e); break;
+      case "paused": this.paused(e); break;
+      case "exercise_done": clearInterval(this.count); this.talk(); break;
       case "play_reason":
-        this.stage("keepsake"); this.line++; $("caption-translated").textContent = ""; $("caption").lang = document.documentElement.lang; $("caption").textContent = me.reason ? `“${me.reason}”` : t.yourVoice;
-        playRecording().catch(() => {}).then(() => { this.stage("talk"); this.send({ type: "reason_done" }); });
+        this.stage("keepsake"); this.line++; $("caption").textContent = ""; $("caption-translated").textContent = "";
+        $("keepsake").textContent = me.reason ? `“${me.reason}”` : t.yourVoice; $("keepsake").lang = me.language;
+        playRecording(this.out).catch(() => {}).then(() => { if (!this.closed) { this.talk(); this.send({ type: "reason_done" }); } });
         break;
       case "help":
         if (e.kind === "listening") break;
@@ -232,7 +343,7 @@ class LiveCall {
 
   send(message) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(message)); }
 
-  typing() { $("type").hidden = false; }
+  typing() { $("type").hidden = false; if (matchMedia("(pointer: fine)").matches) $("type-text").focus(); }
 
   pulse() {
     if (this.closed) return;
@@ -241,8 +352,11 @@ class LiveCall {
     let peak = 0;
     for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
     this.smooth = Math.max(peak, (this.smooth || 0) * 0.86);
-    $("stage").style.setProperty("--voice", this.smooth.toFixed(3));
-    $("stage").style.setProperty("--you", Math.min(1, this.level * 2).toFixed(3));
+    sea.voice = Math.min(1, this.smooth * 1.6); sea.you = sea.you * 0.8 + Math.min(1, this.level * 2.2) * 0.2;
+    if (this.live && !this.doing && ["speaking", "listening", "thinkingNow"].includes(this.now)) {
+      const speaking = ctx.currentTime < this.next;
+      if (speaking && this.now !== "speaking") this.status("speaking"); else if (!speaking && this.now === "speaking") this.status("listening");
+    }
     requestAnimationFrame(() => this.pulse());
   }
 
@@ -257,43 +371,44 @@ class LiveCall {
     const wasLive = this.live, seconds = this.began ? (Date.now() - this.began) / 1000 : 0;
     this.cleanup();
     if (!wasLive) { show("home"); toast(t.lost); return; }
-    const c = { at: Date.now(), seconds: Math.round(e?.seconds ?? seconds), before: e?.before ?? this.scores.before ?? null, after: e?.after ?? this.scores.after ?? null,
-      reps: e?.reps ?? 0, move: e?.move ?? null, mode: e?.mode ?? "steps", slipped: !!e?.slipped };
-    if (e?.reason && !me.reason) { me.reason = e.reason; store.set("me", me); }
-    if (c.seconds < 8 && !c.before) { show("home"); return; }
+    const f = this.feeling, c = { at: Date.now(), seconds: Math.round(e?.seconds ?? seconds), before: e?.before ?? f.before ?? null, after: e ? e.after : f.after ?? null, change: e ? e.change : f.change ?? null,
+      did: e?.did ?? {}, trigger: e?.trigger ?? null, plan: e?.plan ?? null, mode: e?.mode ?? "steps", slipped: !!e?.slipped };
+    if (e?.reason && !me.reason) me.reason = e.reason;
+    if (c.plan) me.plan = c.plan;
+    store.set("me", me);
+    if (c.seconds < 12 && !c.before) { show("home"); return; }
     calls.push(c); store.set("calls", calls.slice(-500));
-    showSlip(c);
+    showAfter(c);
   }
 
   cleanup() {
-    this.closed = true; clearInterval(this.timer); this.stopRing?.(); this.hush(); this.closeMic?.(); this.lock?.release().catch(() => {});
+    this.closed = true; clearInterval(this.timer); clearInterval(this.count); clearTimeout(this.half); this.tick?.(); sea.stop(); this.stopRing?.(); this.hush(); this.closeMic?.(); this.lock?.release().catch(() => {});
     figure.hide(); if (this.ws) { this.ws.onclose = null; this.ws.close(); }
   }
 }
 let live = null;
 
-// ------------------------------------------------------------------ the slip
+// ------------------------------------------------------------------ after the call
 
-let slipCall = null;
-function showSlip(c) {
-  slipCall = c;
-  const steps = c.mode === "steps", rows = [[t.length, clock(c.seconds)]];
-  if (steps && c.before) rows.push([t.before, `${c.before}/10`]);
-  if (steps && c.after) rows.push([t.afterwards, `${c.after}/10`]);
-  if (c.reps) rows.push([config.moves[c.move] || t.moved, `${c.reps} ${t.reps}`]);
-  if (steps && !c.slipped) rows.push([t.cost, t.none]);
-  const h = document.createElement("h1"), when = document.createElement("time"), dl = document.createElement("dl"), p = document.createElement("p");
-  h.textContent = t.slipTitle; when.textContent = new Date(c.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-  for (const [k, v] of rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
-  p.textContent = !steps ? t.slipListen : wentDown(c) ? t.slipDown(c.before - c.after) : t.slipSame;
-  $("slip").replaceChildren(h, when, dl, p);
-  $("rate").hidden = !(steps && c.before && !c.after);
-  $("rate-buttons").replaceChildren(...Array.from({ length: 10 }, (_, i) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = i + 1;
-    b.onclick = () => { c.after = i + 1; store.set("calls", calls.slice(-500)); showSlip(c); };
-    return b;
-  }));
-  $("share").hidden = !steps;
+const KIND = { march: "seconds", brisk_walk: "seconds", slow_breathing: "breaths", urge_surfing: "plain", picture: "plain" };
+let last = null;
+function showAfter(c) {
+  last = c;
+  const listened = c.mode !== "steps", good = eased(c), end = feelingNow(c), did = Object.entries(c.did || {}).filter(([id]) => moves[id]);
+  $("after-title").textContent = listened ? t.endListen : good ? t.endEased : end ? t.endSame : t.endPlain;
+  $("after-text").textContent = listened ? t.endListenText : t.talked(t.amount.seconds(c.seconds));
+  const feel = $("after-feel"), level = (x) => 96 - x * 14, a = level(c.before || 3), b = c.after ? level(c.after) : c.change === "easier" ? Math.min(90, a + 26) : c.change === "harder" ? Math.max(20, a - 14) : a;
+  feel.hidden = listened || !c.before || !end;
+  // Two points are known, how it felt at the start and at the end. The line between them is only a link.
+  if (!feel.hidden) feel.innerHTML = `<svg viewBox="0 0 620 116" aria-hidden="true"><path d="M8 ${a}C220 ${a} 380 ${b} 612 ${b}V116H8Z" fill="var(--mist)"/><path d="M8 ${a}C220 ${a} 380 ${b} 612 ${b}" fill="none" stroke="var(--deep)" stroke-width="4" stroke-linecap="round"/><circle cx="12" cy="${a}" r="9" fill="var(--deep)"/><circle cx="608" cy="${b}" r="11" fill="var(--you)"/></svg><p><span></span></p><p><span></span></p>`;
+  if (!feel.hidden) feel.querySelectorAll("p").forEach((p, i) => { p.firstChild.textContent = i ? t.now : t.when; p.append(i ? end : t.feelings[c.before]); });
+  $("rate").hidden = listened || !c.before || !!end;
+  $("rate-buttons").replaceChildren(...[5, 4, 3, 2, 1].map((n) => make("button", t.feelings[n], { type: "button", onclick: () => { c.after = n; store.set("calls", calls.slice(-500)); showAfter(c); } })));
+  const rows = [];
+  if (!listened && c.trigger) rows.push([t.trigger, sentence(c.trigger)]);
+  if (did.length) rows.push([t.did, did.map(([id, n]) => { const much = t.amount[KIND[id] || "reps"](n); return moves[id].name + (much ? ` (${much})` : ""); }).join(", ")]);
+  $("after-list").replaceChildren(...rows.map(([k, v]) => { const div = document.createElement("div"); div.append(make("dt", k), make("dd", v)); return div; }));
+  $("plan-form").hidden = $("share").hidden = listened; $("plan").value = c.plan ? sentence(c.plan) : "";
   show("after");
 }
 
@@ -305,12 +420,15 @@ $("call").onclick = async () => {
   try { await live.start(); } catch (err) { console.error(err); live.result = {}; live.cleanup(); show("home"); toast(t.lost); }
 };
 $("end").onclick = () => live.hangUp();
-$("mute").onclick = () => { live.muted = !live.muted; $("mute").textContent = live.muted ? t.unmute : t.mute; $("mute").setAttribute("aria-pressed", live.muted); };
+$("mute").onclick = () => { live.muted = !live.muted; $("mute").querySelector("span").textContent = live.muted ? t.unmute : t.mute; $("mute").setAttribute("aria-pressed", live.muted); };
 $("show-type").onclick = () => { $("type").hidden = !$("type").hidden; if (!$("type").hidden) $("type-text").focus(); };
+$("hold").onclick = () => live.send({ type: $("hold").dataset.on ? "resume" : "pause" });
+$("skip").onclick = () => live.send({ type: "skip" });
 $("type").onsubmit = (e) => { e.preventDefault(); const text = $("type-text").value.trim(); if (text) live.send({ type: "text", text }); $("type-text").value = ""; };
+$("plan-form").onsubmit = (e) => { e.preventDefault(); me.plan = last.plan = $("plan").value.trim(); store.set("me", me); store.set("calls", calls.slice(-500)); toast(t.planSaved); };
 $("done").onclick = () => { paintHome(); show("home"); };
 $("share").onclick = async () => {
-  const c = slipCall, text = wentDown(c) ? t.shareText(c.before, c.after, clock(c.seconds)) : t.shareLink;
+  const text = t.shareText();
   try { if (navigator.share) await navigator.share({ text, url: location.origin }); else { await navigator.clipboard.writeText(`${text} ${location.origin}`); toast(t.copied); } } catch { /* closed by the user */ }
 };
 
@@ -322,21 +440,22 @@ $("setup").onclose = () => {
   store.set("me", me); $("setup").returnValue = "";
 };
 $("wipe").onclick = async () => {
-  await keepsake.drop().catch(() => {}); ["me", "calls"].forEach((k) => localStorage.removeItem("pm." + k));
-  recording = null; calls = []; me = { ...me, name: "", triggers: [], captions: false, reason: "", habit: "cigarettes" };
+  await keepsake.drop().catch(() => {}); ["me", "calls"].forEach((k) => localStorage.removeItem("pm2." + k));
+  recording = null; calls = []; me = { ...NEW, language: me.language };
   $("setup").close(); paintWords(); toast(t.wiped);
 };
 
 let recorder = null;
+const recSea = new Sea($("rec-sea"), { rest: 0.4 });
 $("keep-record").onclick = async () => {
   const blocks = [];
   try {
-    const stop = await openMic((pcm) => { blocks.push(pcm); $("rec-time").textContent = clock(blocks.length / 10); if (blocks.length >= 200) $("rec-stop").click(); });
+    const stop = await openMic((pcm, peak) => { blocks.push(pcm); recSea.you = peak; $("rec-time").textContent = clock(blocks.length / 10); if (blocks.length >= 200) $("rec-stop").click(); });
     recorder = { blocks, stop };
-    $("rec-time").textContent = "00:00"; $("recorder").showModal();
+    recSea.set("voice"); recSea.start(); $("rec-time").textContent = "0:00"; $("recorder").showModal();
   } catch { toast(t.micBlocked); }
 };
-function stopRecorder() { const r = recorder; recorder = null; r?.stop(); if ($("recorder").open) $("recorder").close(); return r; }
+function stopRecorder() { const r = recorder; recorder = null; recSea.stop(); r?.stop(); if ($("recorder").open) $("recorder").close(); return r; }
 $("rec-cancel").onclick = stopRecorder;
 $("recorder").onclose = () => recorder && stopRecorder();
 $("rec-stop").onclick = async () => {
@@ -365,9 +484,9 @@ $("ring-form").onsubmit = async (e) => {
 
 // ------------------------------------------------------------------ start
 
-paintWords();
+paintWords(); show("home");
 [config, recording] = await Promise.all([fetch("/api/config").then((r) => r.json()).catch(() => config), keepsake.load()]);
-$("language").replaceChildren(...config.languages.map((l) => new Option(l.own === l.name ? l.name : `${l.own} (${l.name})`, l.code)));
+$("language").replaceChildren(...config.languages.map((l) => new Option(l.own === l.name || innerWidth < 560 ? l.own : `${l.own} (${l.name})`, l.code)));
 $("language").value = me.language;
 paintWords();
 document.body.dataset.ready = "1";

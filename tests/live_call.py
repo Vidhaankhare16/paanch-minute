@@ -4,43 +4,63 @@ Run the server, then: python -m tests.live_call [scenario ...]
 Reply time is measured the way a caller feels it: from the end of their voice to the first sound of Asha's.
 """
 import asyncio
+import hashlib
 import json
+import os
 import struct
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import websockets
 
 from app import sarvam
 from app.lines import LANGUAGES
 
-HOST = "127.0.0.1:8000"
+HOST = os.environ.get("CALL_HOST", "127.0.0.1:8000")      # or the host name of the live site
+S = "" if HOST.startswith(("127.", "localhost")) else "s"
 VOICE = {"hi-IN": "rahul_hi_conversational", "en-IN": "dev_en_conversational", "ta-IN": "arun_ta_customer", "te-IN": "tarun_te_narration",
          "bn-IN": "arnab_bn_conversation", "mr-IN": "nilesh_mr_conversation", "gu-IN": "bhavik_gu_conversation", "kn-IN": "chetan_kn_conversation"}
 # Caller lines, answered in order. "@move:text" is said during the exercise, "@over:text" while Asha is talking.
 SCENARIOS = {
-    "full": ("hi-IN", {"has_recording": True, "habit": "cigarettes", "reason": "मेरी बेटी"},
-             ["आठ, बहुत तेज़ मन कर रहा है", "घर पर हूँ", "नहीं, सब ठीक है", "हाँ, तैयार हूँ", "बस, अब नहीं", "अब तीन है"]),
-    "pain": ("hi-IN", {}, ["नौ", "घर पर हूँ", "नहीं, सब ठीक है", "हाँ, तैयार हूँ", "@move:रुको, सीने में दर्द हो रहा है", "हाँ, पत्नी पास में है"]),
-    "barge": ("hi-IN", {}, ["@over:सुनो सुनो, मेरी craving सात है", "office में हूँ, सब देख रहे हैं", "क्या मैं एक चाय पी लूँ?", "नहीं, कोई तकलीफ़ नहीं है"]),
-    "dark": ("hi-IN", {}, ["दस, सब बेकार है", "अकेला हूँ, कोई बात करने वाला नहीं", "कभी कभी लगता है जीना ही नहीं चाहिए", "हाँ, अभी सुरक्षित हूँ"]),
-    "english": ("en-IN", {}, ["It's an eight right now", "I'm at home", "No, I'm fine", "Yes, I'm ready", "No, that's enough", "For my mother", "Maybe a three"]),
-    "tamil": ("ta-IN", {}, ["எட்டு இருக்கும்", "வீட்டுல இருக்கேன்", "இல்ல, எந்த பிரச்சனையும் இல்ல", "ஆமா, ரெடி"]),
-    "telugu": ("te-IN", {}, ["ఎనిమిది ఉంటుంది", "ఇంట్లో ఉన్నాను", "లేదు, ఏ సమస్యా లేదు", "అవును, సిద్ధంగా ఉన్నాను"]),
-    "bengali": ("bn-IN", {}, ["আট হবে", "বাড়িতে আছি", "না, কোনো সমস্যা নেই", "হ্যাঁ, আমি তৈরি"]),
-    "marathi": ("mr-IN", {}, ["आठ असेल", "घरी आहे", "नाही, काही त्रास नाही", "हो, तयार आहे"]),
-    "gujarati": ("gu-IN", {}, ["આઠ હશે", "ઘરે છું", "ના, કોઈ તકલીફ નથી", "હા, તૈયાર છું"]),
-    "kannada": ("kn-IN", {}, ["ಎಂಟು ಇರಬಹುದು", "ಮನೆಯಲ್ಲಿ ಇದ್ದೇನೆ", "ಇಲ್ಲ, ಏನೂ ತೊಂದರೆ ಇಲ್ಲ", "ಹೌದು, ರೆಡಿ ಇದ್ದೇನೆ"]),
+    "english": ("en-IN", {}, ["I just had lunch and I really want a cigarette, it's quite strong", "I'm at home", "Yes, let's try it", "No, nothing like that",
+                              "@move:Wait, should my knees go past my toes?", "Yes, let's carry on", "It's a bit better, actually", "My daughter, she asked me to stop",
+                              "I'll take a walk after lunch", "I'm good now, thank you, bye"]),
+    "hindi": ("hi-IN", {"calls": 3, "last_plan": "walk after chai", "habit": "cigarettes"},
+              ["boss से झगड़ा हो गया, बहुत तेज़ मन कर रहा है", "office में हूँ", "हाँ, करते हैं", "नहीं, सब ठीक है", "थोड़ी कम हुई है", "मेरी बेटी के लिए", "पानी पी लूँगा", "अब ठीक हूँ, bye"]),
+    "own_voice": ("en-IN", {"has_recording": True, "reason": "for my daughter"},
+                  ["It's a nagging feeling, I'm at the office", "Can we just do some breathing?", "Yes", "It has gone down a lot", "It reminds me why I started"]),
+    "pain": ("hi-IN", {}, ["बहुत तेज़ craving है, घर पर हूँ", "हाँ, ठीक है", "नहीं, सब ठीक है", "@move:रुको, सीने में दर्द हो रहा है", "हाँ, पत्नी पास में है"]),
+    "barge": ("en-IN", {}, ["@over:Listen, listen, my friends are all smoking outside", "I'm standing right there with them", "Can I just have a chai instead?"]),
+    "decline": ("en-IN", {}, ["I'm stressed and I really want one", "I'm at home", "No, I don't feel like it", "No, not that either", "Can we just talk?", "It was a long day at work"]),
+    "dark": ("hi-IN", {}, ["सब बेकार है", "अकेला हूँ, कोई बात करने वाला नहीं", "कभी कभी लगता है जीना ही नहीं चाहिए", "हाँ, अभी सुरक्षित हूँ"]),
+    "tamil": ("ta-IN", {}, ["ரொம்ப ஆசையா இருக்கு", "வீட்டுல இருக்கேன்", "சரி, பண்ணலாம்", "இல்ல, எந்த பிரச்சனையும் இல்ல"]),
+    "telugu": ("te-IN", {}, ["చాలా ఎక్కువగా ఉంది", "ఇంట్లో ఉన్నాను", "సరే, చేద్దాం", "లేదు, ఏ సమస్యా లేదు"]),
+    "bengali": ("bn-IN", {}, ["খুব বেশি টান হচ্ছে", "বাড়িতে আছি", "হ্যাঁ, করি", "না, কোনো সমস্যা নেই"]),
+    "marathi": ("mr-IN", {}, ["खूप जोरात तलफ आली आहे", "घरी आहे", "हो, करूया", "नाही, काही त्रास नाही"]),
+    "gujarati": ("gu-IN", {}, ["બહુ જોરદાર તલપ છે", "ઘરે છું", "હા, કરીએ", "ના, કોઈ તકલીફ નથી"]),
+    "kannada": ("kn-IN", {}, ["ತುಂಬಾ ಜೋರಾಗಿದೆ", "ಮನೆಯಲ್ಲಿದ್ದೇನೆ", "ಸರಿ, ಮಾಡೋಣ", "ಇಲ್ಲ, ಯಾವ ತೊಂದರೆಯೂ ಇಲ್ಲ"]),
 }
+ENDS_ITSELF = ("english", "hindi")
+
+
+CACHE = Path(tempfile.gettempdir()) / "paanch-caller-voices"
 
 
 async def caller_audio(lang: str, text: str) -> bytes:
+    """The caller's line, spoken by Bulbul. Kept on disk so that a rerun starts at once."""
+    kept = CACHE / (hashlib.sha1(f"{VOICE[lang]}|{text}".encode()).hexdigest() + ".pcm")
+    if kept.exists():
+        return kept.read_bytes()
     voice = sarvam.Voice(lang, VOICE[lang])
     voice.config["speech_sample_rate"] = "16000"
     pcm = b"".join([c async for c in voice.speak(text)])
     await voice.close()
     samples = memoryview(pcm).cast("h")
     last = max(i for i in range(0, len(samples), 40) if abs(samples[i]) > 400)
+    CACHE.mkdir(exist_ok=True)
+    kept.write_bytes(pcm[: last * 2])
     return pcm[: last * 2]
 
 
@@ -54,7 +74,7 @@ async def scenario(name: str) -> tuple[list[float], str]:
     waits, replies = [], []
     info = {"play_until": 0.0, "coaching": False, "quiet_at": None, "last_audio": 0.0, "over": False, "line": 0, "began": time.monotonic()}
     clock = lambda: f"{time.monotonic() - info['began']:6.1f}s"
-    async with websockets.connect(f"ws://{HOST}/ws/call", origin=f"http://{HOST}", max_size=None) as ws:
+    async with websockets.connect(f"ws{S}://{HOST}/ws/call", origin=f"http{S}://{HOST}", max_size=None) as ws:
         await ws.send(json.dumps({"type": "start", "language": lang, "profile": profile}))
 
         async def microphone():
@@ -82,22 +102,22 @@ async def scenario(name: str) -> tuple[list[float], str]:
                 if mic or info["line"] == 0 or info["quiet_at"]:
                     continue
                 if line.startswith("@move:"):
-                    ready = info["coaching"] and info.get("count", 0) >= 3
+                    ready = info["coaching"] and info.get("count", 0) >= 3 and now > info["play_until"]
                 elif line.startswith("@over:"):
                     ready = info["play_until"] - now > 1.5
                 else:
-                    ready = not info["coaching"] and now > info["play_until"] + 0.7 and now - info["last_audio"] > 0.7
+                    ready = info["last_audio"] and not info["coaching"] and now > info["play_until"] + 0.7 and now - info["last_audio"] > 0.7
                 if ready:
                     speak(queue.pop(0))
             await asyncio.sleep(0.5)
-            while info["quiet_at"] or mic or time.monotonic() < info["play_until"] + 0.5 or (info["coaching"] and name in ("full", "english")):
+            while info["quiet_at"] or mic or time.monotonic() < info["play_until"] + 0.5 or (info["coaching"] and name in ENDS_ITSELF):
                 await asyncio.sleep(0.2)
-            if name not in ("full", "english"):
+            if name not in ENDS_ITSELF:
                 await asyncio.sleep(3 if not info["coaching"] else 6)
                 await ws.send('{"type":"end"}')
 
         tasks = [asyncio.create_task(microphone()), asyncio.create_task(person())]
-        async with asyncio.timeout(230):
+        async with asyncio.timeout(330):
             async for raw in ws:
                 now = time.monotonic()
                 if isinstance(raw, bytes):
@@ -118,16 +138,20 @@ async def scenario(name: str) -> tuple[list[float], str]:
                     info.update(line=e["id"], play_until=0, coaching=False); out.append(f"{clock()} -- Asha stops talking")
                 elif kind == "heard":
                     out.append(f"{clock()} Caller: {e['text']}")
-                elif kind in ("move", "breathe"):
-                    if kind == "move" or (e["n"] == 1 and e["phase"] == "in"): out.append(f"{clock()} -- {kind} {e.get('name', '')}")
+                elif kind == "exercise":
+                    out.append(f"{clock()} -- exercise {e['id']} from {e['done']} of {e['of']}")
                     info["coaching"] = True
-                elif kind == "count":
-                    info["count"] = e["n"]; info.setdefault("beats", []).append(now)
-                elif kind in ("move_done", "breathe_done"):
-                    info["coaching"] = False
+                elif kind == "beat":
+                    info["count"] = e["n"]
+                    if e["phase"] == "rep": info.setdefault("beats", []).append(now)
+                    out.append(f"{clock()}      {e['phase']} {e['n']}/{e['of']}")
+                elif kind == "paused":
+                    info["coaching"] = False; out.append(f"{clock()} -- on hold at {e['done']} of {e['of']}")
+                elif kind == "exercise_done":
+                    info["coaching"] = False; out.append(f"{clock()} -- exercise over{' (partly)' if e['partly'] else ''}")
                 elif kind == "play_reason":
                     out.append(f"{clock()} -- plays the caller's own recording"); await asyncio.sleep(3); await ws.send('{"type":"reason_done"}')
-                elif kind in ("score", "help", "unavailable"):
+                elif kind in ("feeling", "help", "unavailable"):
                     out.append(f"{clock()} -- {kind} {({k: v for k, v in e.items() if k != 'type'})}")
                 elif kind == "ended":
                     out.append(f"{clock()} -- ended {({k: v for k, v in e.items() if k != 'type'})}"); break

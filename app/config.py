@@ -24,7 +24,7 @@ def env(name: str, default: str = "") -> str:
 
 
 SARVAM_API_KEY = env("SARVAM_API_KEY")
-MAX_CALL_SECONDS = int(env("MAX_CALL_SECONDS", "720"))
+MAX_CALL_SECONDS = int(env("MAX_CALL_SECONDS", "3000"))
 MAX_DAILY_CALL_MINUTES = int(env("MAX_DAILY_CALL_MINUTES", "300"))
 
 PHONE = {
