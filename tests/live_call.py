@@ -27,6 +27,13 @@ SCENARIOS = {
     "english": ("en-IN", {}, ["I just had lunch and I really want a cigarette, it's quite strong", "I'm at home", "Yes, let's try it", "No, nothing like that",
                               "@move:Wait, should my knees go past my toes?", "Yes, let's carry on", "It's a bit better, actually", "My daughter, she asked me to stop",
                               "I'll take a walk after lunch", "I'm good now, thank you, bye"]),
+    "coach": ("en-IN", {}, ["I'm at home, I just had lunch and the craving is really strong", "Yes, let's do it", "No, nothing like that",
+                            "@move:Can we go a little slower?", "@later:How low should I go?", "Yes, let's carry on", "Much better, that was easy",
+                            "Okay, one more round", "It's almost gone now"]),
+    "progress": ("en-IN", {"name": "Arjun", "calls": 1, "health": "fine", "records": {"chair_squats": {"n": 8, "full": True, "felt": "easy"}}, "best": "chair_squats"},
+                 ["I'm at home, the craving is back", "Yes, let's do ten", "It has eased a lot", "No, that's enough"]),
+    "progress_hindi": ("hi-IN", {"name": "अर्जुन", "calls": 1, "health": "fine", "records": {"chair_squats": {"n": 8, "full": True, "felt": "easy"}}, "best": "chair_squats"},
+                       ["घर पर हूँ, फिर से मन कर रहा है", "हाँ, चलो", "@move:थोड़ा धीरे", "अब काफ़ी हल्का है", "नहीं, बस इतना ही"]),
     "hindi": ("hi-IN", {"calls": 3, "last_plan": "walk after chai", "habit": "cigarettes"},
               ["boss से झगड़ा हो गया, बहुत तेज़ मन कर रहा है", "office में हूँ", "हाँ, करते हैं", "नहीं, सब ठीक है", "थोड़ी कम हुई है", "मेरी बेटी के लिए", "पानी पी लूँगा", "अब ठीक हूँ, bye"]),
     "joke": ("en-IN", {"name": "Meera", "calls": 2, "health": "fine", "notes": ["Sister's wedding is in January", "Chair squats helped last time"]},
@@ -106,8 +113,8 @@ async def scenario(name: str) -> tuple[list[float], str]:
                     info["quiet_at"] = None; waits.append(12.0); out.append(f"{clock()} !! no reply")
                 if mic or info["line"] == 0 or info["quiet_at"]:
                     continue
-                if line.startswith("@move:"):
-                    ready = info["coaching"] and info.get("count", 0) >= 3 and now > info["play_until"]
+                if line.startswith(("@move:", "@later:")):
+                    ready = info["coaching"] and info.get("count", 0) >= (3 if line.startswith("@move:") else 5) and now > info["play_until"]
                 elif line.startswith("@over:"):
                     ready = info["play_until"] - now > 1.5
                 else:
@@ -177,9 +184,10 @@ async def main(names):
             return await scenario(n)
         except Exception as exc:
             return [], f"=== {n} FAILED {exc!r}"
-    results = await asyncio.gather(*(safe(i, n) for i, n in enumerate(names)))
-    for _, text in results:
-        print(text, end="\n\n")
+    results = []
+    for done in asyncio.as_completed([safe(i, n) for i, n in enumerate(names)]):      # each call is shown as soon as it ends
+        results.append(await done)
+        print(results[-1][1], end="\n\n", flush=True)
     waits = sorted(w for ws, _ in results for w in ws)
     if waits:
         print(f"{len(waits)} replies: median {waits[len(waits)//2]:.2f}s, 90% under {waits[int(len(waits)*.9)]:.2f}s, worst {waits[-1]:.2f}s")

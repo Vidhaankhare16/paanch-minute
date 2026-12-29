@@ -6,10 +6,11 @@ import re
 import pytest
 
 from app.brain import (hello, _EMERGENCY, _SELF_HARM, BACKCHANNEL, before_line, brief, FEELING, GOALS, PERSONA, State, absorb, clean, fits, neutral,
-                       new_words, next_step, pick)
+                       new_words, next_step, pick, PACE_WORDS, made_up)
 from app import memory, sarvam
 from app.fun import JOKES, STORIES
-from app.brain import Step, reply, understand
+from app.brain import CHOICES, FORM, MOST_REPS, Step, choices, goal_for, reply, repace, understand
+from app.main import tidy
 from app.lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES, LINES
 
 
@@ -28,6 +29,176 @@ def after_one(**kw):
 
 def on_hold(**kw):
     return State(**{"before": 4, "place": "home", "health": "fine", "activity": "chair_squats", "paused": True, "step": "set_up", **kw})
+
+
+# ---------------------------------------------------------------- coaching: pace, a second round, progress
+
+def test_slower_changes_the_beat_and_goes_straight_on():
+    s = on_hold()
+    step = turn(s, effort="slower", asked_or_shared=True)
+    assert (step.name, step.line, step.then) == ("repace", "slower", "resume") and s.tempo > 1
+    s.paused = True
+    assert turn(s, effort="faster").line == "faster" and s.tempo < 1.3
+
+
+@pytest.mark.parametrize("asked, text, model, want", [
+    ("(squats: they are doing it now)", "you're going too fast for me", {"effort": "faster"}, {"effort": "slower"}),
+    ("(squats: they are doing it now)", "this is too slow", {"effort": "slower"}, {"effort": "faster"}),
+    ("Shall we do one more round?", "Okay, one more", {"wants": "fun", "answer": "yes"}, {"wants": None, "answer": "yes"}),
+    (LINES["en-IN"]["fun_next"], "Yes, one more", {"wants": "fun", "answer": "yes"}, {"wants": "fun"}),
+    ("Shall we do one more round?", "Yes, and another joke", {"wants": "fun", "answer": "yes"}, {"wants": "fun"}),
+])
+def test_what_the_model_mixes_up_is_put_right(monkeypatch, asked, text, model, want):
+    async def chat(*_, **__):
+        return json.dumps(model)
+    monkeypatch.setattr(sarvam, "chat", chat)
+    got = asyncio.run(understand(text, asked))
+    assert {k: got[k] for k in want} == want
+
+
+@pytest.mark.parametrize("text", ["slower", "a bit faster please", "थोड़ा धीरे", "धीरे", "ज़रा तेज़ करो", "একটু আস্তে", "थोडं हळू", "కొంచెం నెమ్మదిగా", "கொஞ்சம் மெதுவா", "થોડું ધીમે", "ಸ್ವಲ್ಪ ನಿಧಾನವಾಗಿ"])
+def test_a_short_wish_for_another_pace_is_heard(text):
+    assert PACE_WORDS.search(text)
+
+
+def test_her_own_cues_never_sound_like_a_wish_for_another_pace():
+    for code, lines in LINES.items():
+        for key, line in lines.items():
+            if key not in ("slower", "faster"):
+                for part in [line] if isinstance(line, str) else line:
+                    assert not PACE_WORDS.search(part), (code, key)
+
+
+def test_enough_is_not_goodbye_but_bye_is():
+    s = after_one(full="chair_squats"); turn(s, change="easier")
+    assert turn(s, goodbye=True, said_bye=False).name == "ask_reason"
+    s = after_one(full="chair_squats"); turn(s, change="easier")
+    assert turn(s, answer="no", goodbye=True, said_bye=True).then == "end"
+
+
+def test_she_does_not_greet_with_a_life_she_made_up(monkeypatch):
+    async def chat(*_, **__):
+        raise AssertionError("nothing to remember, so no model")
+    monkeypatch.setattr(sarvam, "chat", chat)
+    said = asyncio.run(hello({"name": "Arjun", "calls": 1, "best": "chair_squats"}, "en-IN"))
+    assert "Arjun" in said and said.endswith(LINES["en-IN"]["where"])
+
+
+@pytest.mark.parametrize("text, facts, wrong", [
+    ("You told me you play guitar on Tuesdays.", "- Plays guitar", True), ("You told me you play guitar.", "- Plays guitar", False),
+    ("I remember you do chair squats every morning.", "- Chair squats", True), ("I remember your exam is on Friday.", "- Exam is on Friday", False),
+    ("मुझे याद है शुक्रवार को आपका exam है।", "- Exam is on Friday", False), ("मुझे याद है आप रोज़ squats करते हैं।", "- Chair squats", True),
+    ("I remember your my little sister.", "- my little sister", True)])
+def test_invented_days_and_habits_are_caught(text, facts, wrong):
+    assert made_up(text, facts) is wrong
+
+
+def test_the_pace_has_limits():
+    s = on_hold()
+    while repace(s, "faster"):
+        pass
+    assert s.tempo == 0.75
+    assert turn(s, effort="faster").name == "resume"        # she does not claim a change that did not happen
+    while repace(s, "slower"):
+        pass
+    assert s.tempo == 1.7
+
+
+@pytest.mark.parametrize("alarm", [{"health": "problem"}, {"medical_emergency": True}, {"self_harm": True}])
+def test_an_alarm_outranks_slower(alarm):
+    step = turn(on_hold(), effort="slower", **alarm)
+    assert step.name != "repace" and step.then is None
+
+
+def test_a_new_exercise_starts_at_the_normal_pace():
+    s = on_hold(tempo=1.3, light=True)
+    turn(s, wants="breathe")
+    assert s.activity != "chair_squats" and s.tempo == 1 and not s.light
+
+
+def test_one_more_round_is_offered_once_after_a_full_set():
+    s = after_one(full="chair_squats")
+    assert turn(s, change="easier").goal == GOALS["one_more"] and s.activity == "chair_squats"
+    step = turn(s, answer="yes")
+    assert (step.name, step.line, step.then) == ("set_up", "again", "exercise")
+    s.done.append("chair_squats"); s.step = "check_in"
+    assert turn(s, change="easier").name == "ask_reason"
+
+
+def test_no_to_another_round_moves_on_without_another_offer():
+    s = after_one(full="chair_squats")
+    turn(s, change="easier")
+    assert turn(s, answer="no").name == "ask_reason" and not s.encore
+
+
+@pytest.mark.parametrize("kw", [{}, {"full": "chair_squats", "felt": {"chair_squats": "hard"}}, {"full": "chair_squats", "health": "problem"},
+                                {"full": "chair_squats", "no_exercise": True}])
+def test_no_second_round_when_it_was_cut_short_hard_or_unsafe(kw):
+    assert turn(after_one(**kw), change="easier").goal != GOALS["one_more"]
+
+
+def test_pain_instead_of_a_second_round():
+    s = after_one(full="chair_squats")
+    turn(s, change="easier")
+    assert turn(s, answer="yes", health="problem").then is None
+
+
+@pytest.mark.parametrize("past, goal", [(None, 8), ((8, True, None), 10), ((8, True, "easy"), 10), ((10, True, "hard"), 8), ((6, True, "hard"), 6),
+                                        ((12, True, "easy"), 12), ((3, False, None), 8)])
+def test_the_goal_grows_slowly_and_shrinks_when_it_was_hard(past, goal):
+    s = State(records={"chair_squats": dict(zip(("n", "full", "felt"), past))} if past else {})
+    assert goal_for(s, "chair_squats") == goal
+    assert goal_for(s, "march") == ACTIVITIES["march"]["count"]
+
+
+def test_she_mentions_last_time_only_when_there_is_more_to_try():
+    grown = {"chair_squats": {"n": 8, "full": True, "felt": "easy"}}
+    s = State(step="ask_place", records=grown)
+    assert turn(s, place="home").goal == GOALS["suggest_more"]
+    s = State(step="ask_place", records={"chair_squats": {"n": 12, "full": True, "felt": None}})
+    assert turn(s, place="home").goal == GOALS["suggest"]
+
+
+def test_records_from_the_browser_are_checked():
+    bad = {"chair_squats": {"n": 5000, "full": True}, "march": {"n": 60, "full": True}, "x": 1, "wall_pushups": {"n": 8, "full": "yes", "felt": "<b>"}}
+    assert tidy({"records": bad})["records"] == {"wall_pushups": {"n": 8, "full": False, "felt": None}}
+    assert tidy({"records": [1]})["records"] == {}
+
+
+# ---------------------------------------------------------------- answers that are tapped
+
+def test_every_tapped_answer_is_a_valid_form():
+    fields = FORM["properties"]
+    for form in CHOICES.values():
+        for key, value in form.items():
+            assert key in fields and ("enum" not in fields[key] or value in fields[key]["enum"])
+
+
+def test_a_whole_call_can_be_tapped():
+    s = State(step="greet")
+    def tap(key):
+        assert key in choices(s, s.step), (key, s.step)
+        return turn(s, **CHOICES[key])
+    assert tap("home").name == "suggest"
+    assert tap("yes").name == "ask_health"
+    assert tap("healthy").then == "exercise"
+    s.done, s.tried, s.full, s.step = ["chair_squats"], ["chair_squats"], "chair_squats", "check_in"
+    assert tap("easier").goal == GOALS["one_more"]
+    assert tap("enough").name == "ask_reason"
+    assert tap("family").name == "ask_plan"
+    assert tap("walk").name == "open_end" and s.plan
+    assert tap("bye").then == "end"
+
+
+def test_tapping_unwell_blocks_exercise():
+    s = State(step="ask_health", place="home", activity="chair_squats")
+    turn(s, **CHOICES["unwell"])
+    assert s.health == "problem" and not ACTIVITIES[s.activity]["body"]
+
+
+def test_nothing_to_tap_in_a_hard_moment():
+    assert choices(State(mode="emergency"), "suggest") == [] == choices(State(mode="listening"), "ask_place")
+    assert choices(State(asks={"self_harm": 1}), "suggest") == []
 
 
 # ---------------------------------------------------------------- the shape of a call
@@ -460,7 +631,7 @@ def test_every_language_is_complete():
     keys = set(LINES["en-IN"])
     for code in LANGUAGES:
         assert set(LINES[code]) == keys, code
-        assert len(LINES[code]["counts"]) == 8 and len(set(LINES[code]["counts"])) == 8
+        assert len(LINES[code]["counts"]) == MOST_REPS and len(set(LINES[code]["counts"])) == MOST_REPS
         assert len(LINES[code]["surf"]) == ACTIVITIES["urge_surfing"]["count"]
 
 

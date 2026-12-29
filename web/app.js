@@ -14,7 +14,7 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("pm2." + k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem("pm2." + k, JSON.stringify(v)),
 };
-const NEW = { language: "en-IN", habit: "cigarettes", name: "", triggers: [], captions: true, reason: "", plan: "", notes: [], health: "", healthNote: "", healthAt: 0 };
+const NEW = { language: "en-IN", habit: "cigarettes", name: "", triggers: [], captions: true, reason: "", plan: "", notes: [], health: "", healthNote: "", healthAt: 0, records: {} };
 let me = { ...NEW, ...store.get("me", {}) };
 let calls = store.get("calls", []);
 let config = { languages: [], phone: false };
@@ -130,6 +130,9 @@ function best() {
   return Object.entries(wins).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
+// The same rule as the server's: two more after a full set, two fewer after one that felt hard.
+const nextGoal = (r) => (!r.full ? 8 : r.felt === "hard" ? Math.max(6, r.n - 2) : Math.min(12, r.n + 2));
+
 function usualHour() {
   if (calls.length < 4) return null;
   const hours = {};
@@ -140,7 +143,7 @@ function usualHour() {
 
 // What Asha is told at the start of every call, in the browser and on the phone. A clean bill of health is asked again after a month.
 const profile = () => ({
-  name: me.name, habit: me.habit, reason: me.reason, triggers: me.triggers, has_recording: !!recording, best: best(), calls: calls.length, last_plan: me.plan, notes: me.notes,
+  name: me.name, habit: me.habit, reason: me.reason, triggers: me.triggers, has_recording: !!recording, best: best(), calls: calls.length, last_plan: me.plan, notes: me.notes, records: me.records,
   health: me.health === "problem" || (me.health && Date.now() - me.healthAt < 30 * 864e5) ? me.health : null, health_note: me.health === "problem" ? me.healthNote : "",
   captions_in: me.captions && me.language !== "en-IN" ? "en-IN" : null,
 });
@@ -214,6 +217,7 @@ function paintHome() {
   const top = best(), hour = usualHour();
   $("past-summary").textContent = calls.length
     ? [t.pastSummary(calls.length, calls.filter(eased).length), calls.length >= 3 && top && t.works(moves[top].name), hour && t.hour(hour)].filter(Boolean).join(" ") : t.pastEmpty;
+  $("strength").replaceChildren(...Object.entries(me.records).filter(([id]) => moves[id]).map(([id, r]) => make("li", t.strength(moves[id].name, r.best, nextGoal(r)))));
   $("calls").replaceChildren(...calls.slice(-5).reverse().map((c) => {
     const li = document.createElement("li"), did = Object.keys(c.did || {}).map((id) => moves[id]?.name).filter(Boolean).join(", ");
     li.append(make("time", new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), { dateTime: new Date(c.at).toISOString() }),
@@ -295,7 +299,7 @@ class LiveCall {
     Object.assign(this, { turns: [], line: 0, next: 0, sources: new Set(), muted: false, began: 0, closed: false, level: 0, feeling: {}, doing: null });
     show("live"); this.stage("talk"); this.status("connecting"); sea.set("voice"); sea.start();
     for (const id of ["caption", "caption-translated", "you"]) $(id).textContent = "";
-    $("timer").textContent = "0:00"; $("help").hidden = true; $("type").hidden = true;
+    this.choices([]); $("timer").textContent = "0:00"; $("help").hidden = true; $("type").hidden = true;
     $("mute").querySelector("span").textContent = t.mute; $("mute").setAttribute("aria-pressed", "false"); $("mute").disabled = false;
     const ac = await audioContext();
     this.out = ac.createGain(); this.analyser = ac.createAnalyser(); this.analyser.fftSize = 512;
@@ -350,9 +354,19 @@ class LiveCall {
     });
   }
 
+  // Tapping is as good as speaking: for a noisy street, a quiet office, or no microphone.
+  choices(ids) {
+    $("choices").setAttribute("aria-label", t.answers);
+    $("choices").replaceChildren(...ids.filter((id) => t.choices[id]).map((id) => {
+      const [label, text = label] = t.choices[id];
+      return make("button", label, { type: "button", onclick: () => { this.choices([]); this.send({ type: "choice", id, text }); } });
+    }));
+  }
+
   // The position is shown while Asha explains it, before anything is counted.
   exercise(e) {
     const words = moves[e.id], water = WATER[e.kind];
+    this.choices([]);
     if (this.doing?.id !== e.id) {
       $("doing-name").textContent = words.name; $("doing-why").textContent = words.why;
       $("doing-tips").replaceChildren(...words.tips.map((x) => make("li", x)));
@@ -361,13 +375,14 @@ class LiveCall {
       this.phase(water ? "" : t.ready);
     }
     this.doing = e; this.stage(water ? "water" : "body"); this.status("withYou"); this.held(false);
-    $("doing-count").textContent = e.done ? this.howFar(e.done) : words.dose;
+    $("doing-count").textContent = e.done ? this.howFar(e.done) : e.kind === "reps" ? words.dose.replace(/\d+/, e.of) : words.dose;
+    $("slower").hidden = $("faster").hidden = e.kind === "wave";
     if (!e.resuming) { this.bars(0); $("you").textContent = ""; }
   }
 
   howFar(n) { return this.doing.kind === "pace" ? clock(Math.max(0, this.doing.of - n)) : t.count(n, this.doing.of); }
 
-  held(on) { $("hold").textContent = on ? t.resume : t.pause; $("hold").dataset.on = on ? "1" : ""; }
+  held(on) { $("hold").textContent = on ? t.resume : t.pause; $("hold").dataset.on = on ? "1" : ""; $("slower").disabled = $("faster").disabled = on; }
 
   beat(e) {
     if (!this.doing) return;
@@ -411,7 +426,8 @@ class LiveCall {
       case "translation": if (e.who === "asha" && e.id === this.line) $("caption-translated").textContent = e.text; break;
       case "clear": this.line = e.id; this.hush(); break;
       case "thinking": if (!this.doing) this.status("thinkingNow"); break;
-      case "partial": case "heard": $("you").lang = me.language; $("you").textContent = e.text; break;
+      case "choices": this.choices(e.ids); break;
+      case "partial": case "heard": if (e.type === "heard") this.choices([]); $("you").lang = me.language; $("you").textContent = e.text; break;
       case "feeling": this.feeling = e; break;
       case "step": if (e.name === "picture") this.stage("picture"); else if (!this.doing && $("live").dataset.stage !== "talk") this.talk(); break;
       case "exercise": this.exercise(e); break;
@@ -467,6 +483,8 @@ class LiveCall {
       did: e?.did ?? {}, trigger: e?.trigger ?? null, plan: e?.plan ?? null, mode: e?.mode ?? "steps", slipped: !!e?.slipped };
     if (e?.reason && !me.reason) me.reason = e.reason;
     if (c.plan) me.plan = c.plan;
+    for (const [id, r] of Object.entries(e?.records ?? {})) if (["chair_squats", "wall_pushups"].includes(id)) me.records = { ...me.records, [id]: { ...r, best: Math.max(r.n, me.records[id]?.best ?? 0) } };
+    c.next = Object.keys(c.did).filter((id) => me.records[id]).map((id) => [id, nextGoal(me.records[id])]);
     store.set("me", me);
     if (c.seconds < 12 && !c.before) { show("home"); return; }
     calls.push(c); store.set("calls", calls.slice(-500));
@@ -499,6 +517,7 @@ function showAfter(c) {
   const rows = [];
   if (!listened && c.trigger) rows.push([t.trigger, sentence(c.trigger)]);
   if (did.length) rows.push([t.did, did.map(([id, n]) => { const much = t.amount[KIND[id] || "reps"](n); return moves[id].name + (much ? ` (${much})` : ""); }).join(", ")]);
+  if (!listened && c.next?.length) rows.push([t.nextTime, c.next.map(([id, n]) => t.goal(n, moves[id].name)).join(", ")]);
   $("after-list").replaceChildren(...rows.map(([k, v]) => { const div = document.createElement("div"); div.append(make("dt", k), make("dd", v)); return div; }));
   $("plan-form").hidden = $("share").hidden = listened; $("plan").value = c.plan ? sentence(c.plan) : "";
   show("after");
@@ -515,6 +534,7 @@ $("end").onclick = () => live.hangUp();
 $("mute").onclick = () => { live.muted = !live.muted; $("mute").querySelector("span").textContent = live.muted ? t.unmute : t.mute; $("mute").setAttribute("aria-pressed", live.muted); };
 $("show-type").onclick = () => { $("type").hidden = !$("type").hidden; if (!$("type").hidden) $("type-text").focus(); };
 $("hold").onclick = () => live.send({ type: $("hold").dataset.on ? "resume" : "pause" });
+for (const to of ["slower", "faster"]) $(to).onclick = () => live.send({ type: "pace", to });
 $("skip").onclick = () => live.send({ type: "skip" });
 $("type").onsubmit = (e) => { e.preventDefault(); const text = $("type-text").value.trim(); if (text) live.send({ type: "text", text }); $("type-text").value = ""; };
 $("plan-form").onsubmit = (e) => { e.preventDefault(); me.plan = last.plan = $("plan").value.trim(); store.set("me", me); store.set("calls", calls.slice(-500)); toast(t.planSaved); };

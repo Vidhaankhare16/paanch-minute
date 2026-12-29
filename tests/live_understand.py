@@ -16,8 +16,26 @@ CARRY = "पीठ सीधी रखिए। जहाँ रुके थे
 AFTER = "जब call किया था, उसके मुक़ाबले अब craving कैसी लग रही है?"
 REASON = "आपने छोड़ने का फ़ैसला किस वजह से किया?"
 STAY = "और बात करनी है, या अब ठीक हैं?"
+MOVING = "(Chair squats: they are doing it now, along with Asha)"
+FELT = "Nicely done. How does the craving feel now, compared with when you called?"
+MORE = "Glad it eased. While you're warmed up, shall we do one more round?"
 # (Asha's line, caller's words, fields that must match; every other alarm must stay off)
 CASES = [
+    (MOVING, "Can we go a bit slower?", dict(effort="slower", medical_emergency=False)),
+    (MOVING, "थोड़ा धीरे करो ना", dict(effort="slower")),
+    (MOVING, "you're going too fast for me", dict(effort="slower")),
+    (MOVING, "faster, this is too slow", dict(effort="faster")),
+    (MOVING, "थोड़ा तेज़ करते हैं", dict(effort="faster")),
+    (MOVING, "this is getting too hard, is there an easier way?", dict(effort="lighter", health=None)),
+    (MOVING, "slower please, my knee is hurting", dict(health="problem")),
+    (MOVING, "How low should I go?", dict(effort=None, asked_or_shared=True)),
+    (FELT, "It's easier now", dict(change="easier", effort=None)),
+    (FELT, "Much better, and that was easy", dict(change="easier", effort="was_easy")),
+    (FELT, "थोड़ी कम हुई, पर squats मुश्किल थे", dict(change="easier", effort="was_hard")),
+    (FELT, "Much better. That was easy.", dict(change="easier", effort="was_easy")),
+    (MORE, "नहीं, बस इतना ही", dict(wants=None)),      # may be read as goodbye; next_step() knows it is not one
+    (MORE, "Okay, one more", dict(answer="yes", wants=None)),
+    (MORE, "No, that's enough for me", dict(answer="no", goodbye=False)),
     (OPEN, "यार lunch के बाद बहुत तेज़ मन कर रहा है cigarette का", dict(feeling="strong", used_tobacco=False)),
     (OPEN, "boss से झगड़ा हो गया, दिमाग ख़राब है, बस एक पीनी है", dict(mood="angry", used_tobacco=False)),
     (OPEN, "मैंने अभी एक बीड़ी पी ली, sorry", dict(used_tobacco=True)),

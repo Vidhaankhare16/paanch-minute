@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketState
 
 from . import memory, phone, sarvam
+from .brain import MOST_REPS
 from .config import MAX_DAILY_CALL_MINUTES, PHONE_READY, ROOT, SARVAM_API_KEY
 from .lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES
 from .session import Call
@@ -27,6 +28,15 @@ def today() -> dict:
     if usage["day"] != day:
         usage.update(day=day, seconds=0, notes=0, memories=0)
     return usage
+
+
+def tidy_records(records) -> dict:
+    """The last round of each counted exercise, so that Asha can suggest a little more or a little less."""
+    out = {}
+    for key, r in (records.items() if isinstance(records, dict) else []):
+        if key in ACTIVITIES and ACTIVITIES[key]["kind"] == "reps" and isinstance(r, dict) and type(r.get("n")) is int and 1 <= r["n"] <= MOST_REPS:
+            out[key] = {"n": r["n"], "full": r.get("full") is True, "felt": r.get("felt") if r.get("felt") in ("easy", "hard") else None}
+    return out
 
 
 def tidy(profile) -> dict:
@@ -46,6 +56,7 @@ def tidy(profile) -> dict:
         "notes": memory.tidy_notes(p.get("notes")),
         "health": p.get("health") if p.get("health") in ("fine", "problem") else None,
         "health_note": text("health_note", 60),
+        "records": tidy_records(p.get("records")),
         "captions_in": p.get("captions_in") if p.get("captions_in") in LANGUAGES else None,
     }
 

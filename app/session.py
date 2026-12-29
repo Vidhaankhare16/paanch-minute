@@ -3,11 +3,13 @@
 Browser protocol (one WebSocket)
   in : binary = 16 kHz mono PCM16 microphone audio
        {"type":"text","text":...}            typed instead of spoken
+       {"type":"choice","id":...,"text":...} a tapped answer, one of brain.CHOICES
        {"type":"pause"|"resume"|"skip"}      the buttons under an exercise
+       {"type":"pace","to":"slower"|"faster"} the same, for the beat
        {"type":"reason_done"}                the caller's own recording has finished playing
        {"type":"end"}
   out: binary = 4-byte little-endian line number + 24 kHz mono PCM16
-       {"type":"live"|"line"|"clear"|"heard"|"partial"|"thinking"|"step"|"exercise"|"beat"|"paused"|
+       {"type":"live"|"line"|"clear"|"heard"|"partial"|"thinking"|"step"|"choices"|"exercise"|"beat"|"paused"|
                "exercise_done"|"play_reason"|"feeling"|"help"|"translation"|"ended", ...}
 
 If the caller talks during an exercise, the exercise goes on hold, Asha answers, and it picks up
@@ -22,7 +24,7 @@ import time
 from array import array
 
 from . import brain, sarvam
-from .brain import BACKCHANNEL, STOP_WORDS, State, Step, new_words
+from .brain import BACKCHANNEL, PACE_WORDS, STOP_WORDS, State, Step, new_words
 from .config import MAX_CALL_SECONDS
 from .lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES, LINES
 
@@ -73,8 +75,8 @@ async def _make_clips(lang: str, keys: list[str], shared: sarvam.Voice | None = 
 
 async def warm(lang: str) -> None:
     """Prepare the exercise cues while the caller is still answering the first questions."""
-    keys = ["fun_lead", "go", *map(str, range(8)), "done", "resume", "hold", "release", "mid", "two_more", "emergency", "self_harm", "in", "out",
-            "pace_go", "pace_mid", "pace_end", "hold_leg", *(f"surf{i}" for i in range(6))]
+    keys = ["fun_lead", "go", *map(str, range(8)), "slower", "faster", "lighter", "again", "done", "resume", "hold", "release", "mid", "two_more", "emergency", "self_harm", "in", "out",
+            "pace_go", "pace_mid", "pace_end", "hold_leg", *(f"surf{i}" for i in range(6)), *map(str, range(8, 12))]
     voice = sarvam.Voice(lang, LANGUAGES[lang][2])
     try:
         for key in keys:
@@ -92,7 +94,7 @@ class Call:
         self.profile = profile
         self.lines = LINES[self.lang]
         self.state = State(has_recording=bool(profile.get("has_recording")), reason=profile.get("reason") or None,
-                           health=profile.get("health"), known_health=bool(profile.get("health")))
+                           health=profile.get("health"), known_health=bool(profile.get("health")), records=profile.get("records") or {})
         self.voice = sarvam.Voice(self.lang, LANGUAGES[self.lang][2])
         self.ears = sarvam.Ears(self.lang)
         self.history: list[dict] = []
@@ -102,7 +104,9 @@ class Call:
         self.speaking: tuple[int, str, float] | None = None   # history index, text, start time
         self.coaching: str | None = None                      # an activity, or "reason"
         self.progress = 0              # repetitions (or seconds, breaths, waves) finished in the current activity
+        self.of = 0                    # how many the current activity has
         self.held_at: float | None = None       # when talking put an exercise on hold and nobody has answered yet
+        self.repaced_at = 0.0          # when she last said "a little slower", which may come back as an echo
         self.turn: asyncio.Task | None = None
         self.unanswered = ""           # caller words that no reply has covered yet
         self.voiced = False
@@ -113,6 +117,7 @@ class Call:
         self.reason_done = asyncio.Event()
         self.tasks: set[asyncio.Task] = set()
         self.did: dict[str, int] = {}           # activity -> amount finished
+        self.best: dict[str, dict] = {}         # activity -> its best round in this call
         self.why_ended = "caller"
         self.latencies: list[float] = []
 
@@ -229,15 +234,19 @@ class Call:
                 if self.coaching:
                     # Panting or counting along must not stop the exercise. Talking to Asha must.
                     fresh = new_words(text, self.lang)
-                    if fresh >= 2 or STOP_WORDS.search(text):
+                    pace = self.asks_pace(text)
+                    if fresh >= 2 or pace or STOP_WORDS.search(text):
                         await self.pause()
-                    if not fresh:
+                    if not fresh and not pace:
                         continue
                 elif (self.talking or self.thinking) and not BACKCHANNEL.match(text):
                     await self.hush()
                 await self.emit("partial", text=text)
             elif kind == "transcript.final" and text:
                 await self.on_caller(text)
+
+    def asks_pace(self, text: str) -> bool:
+        return bool(PACE_WORDS.search(text)) and time.monotonic() - self.repaced_at > 4
 
     async def pause(self, by_voice: bool = True):
         """Put the exercise on hold, keeping count of what is already done."""
@@ -249,21 +258,21 @@ class Call:
         self.held_at = time.monotonic() if by_voice else None
         self.last_activity = time.monotonic()
         self.asked = "(the exercise is on hold; shall we carry on?)"
-        await self.emit("paused", id=key, done=self.progress, of=ACTIVITIES[key]["count"])
+        await self.emit("paused", id=key, done=self.progress, of=self.of)
 
     async def carry_on(self):
         """Pick the exercise up from where it stopped."""
         if self.state.paused:
             self.turn = self.spawn(self.guarded(self.take(Step("resume", then="resume"))))
 
-    async def on_caller(self, text: str, typed: bool = False):
+    async def on_caller(self, text: str, typed: bool = False, form: dict | None = None):
         heard_at = time.monotonic()
         self.last_activity, self.nudges = heard_at, 0
         if self.coaching == "reason":
             self.spawn(self.during_recording(text, heard_at))
             return
         if self.coaching or self.held_at:
-            if not typed and not new_words(text, self.lang) and not STOP_WORDS.search(text):
+            if not typed and not new_words(text, self.lang) and not STOP_WORDS.search(text) and not self.asks_pace(text):
                 if self.held_at:        # it only sounded like talking: carry straight on
                     self.held_at = None
                     await self.carry_on()
@@ -277,9 +286,10 @@ class Call:
             return      # "haan", "hmm" while Asha is mid-sentence is agreement, not a turn
         if self.thinking:
             await self.hush()
+        form = None if self.unanswered else form
         text = f"{self.unanswered} {text}".strip()      # they kept talking before Asha answered: answer it all together
         self.unanswered = text
-        self.turn = self.spawn(self.respond(text, heard_at))
+        self.turn = self.spawn(self.respond(text, heard_at, form))
 
     async def during_recording(self, text: str, heard_at: float):
         """Their own recording is playing. Only something serious may cut it short."""
@@ -294,9 +304,9 @@ class Call:
 
     # ------------------------------------------------------------ one turn
 
-    async def respond(self, text: str, heard_at: float):
+    async def respond(self, text: str, heard_at: float, form: dict | None = None):
         await self.emit("thinking")
-        await self.guarded(self._understand_and_act(text, heard_at))
+        await self.guarded(self.act(form, text, heard_at) if form else self._understand_and_act(text, heard_at))
 
     async def _understand_and_act(self, text: str, heard_at: float):
         await self.act(await brain.understand(text, self.asked), text, heard_at)
@@ -341,6 +351,8 @@ class Call:
         """Carry out a step: speak, then run whatever follows it."""
         self.state.step = step.name
         await self.emit("step", name=step.name, activity=self.state.activity)
+        if step.name != "fun":      # after a joke they are offered once it has been told
+            await self.emit("choices", ids=brain.choices(self.state, step.name))
         if step.line and not step.goal:
             await self.say(self.lines[step.line], step.line, heard_at)
         elif step.goal:
@@ -362,12 +374,14 @@ class Call:
             elif step.line:     # a reaction in the model's words, then the question in ours
                 text = brain.before_line(text, self.lines[step.line], 1 if step.line == "health" else 2)
             await self.say(text or self.lines["sorry"], None, heard_at)
+            if step.name == "fun":
+                await self.emit("choices", ids=brain.choices(self.state, "fun"))
         if step.then:
             self.voiced = True      # from here on something really happens, so an interruption must not undo it
         if step.then == "exercise":
             await self.exercise()
         elif step.then == "resume":
-            await self.exercise(resuming=True)
+            await self.exercise(resuming=True, lead=step.name != "repace")
         elif step.then == "reason":
             await self.played()
             await self.play_reason()
@@ -391,101 +405,114 @@ class Call:
         act = ACTIVITIES.get(self.state.activity or "")
         if not act or not self.state.paused:
             return ""
-        return f"{self.progress} of {act['count']} {'seconds' if act['kind'] == 'pace' else 'done'}"
+        return f"{self.progress} of {self.of} {'seconds' if act['kind'] == 'pace' else 'done'}"
 
     async def beat(self, phase: str, n: int, seconds: float, **extra):
-        await self.emit("beat", phase=phase, n=n, of=ACTIVITIES[self.coaching]["count"], seconds=round(seconds, 2), **extra)
+        await self.emit("beat", phase=phase, n=n, of=self.of, seconds=round(seconds, 2), **extra)
 
-    async def exercise(self, resuming: bool = False):
+    async def exercise(self, resuming: bool = False, lead: bool = True):
         """Guide one activity. The clock keeps the beat here, not the model."""
         state = self.state
         key, act = state.activity, ACTIVITIES[state.activity]
         if not resuming:
-            self.progress = 0
+            self.progress, self.of = 0, brain.goal_for(state, key)
         # Show the position first, let the explanation finish, and leave a moment to get into place.
-        await self.emit("exercise", id=key, kind=act["kind"], of=act["count"], done=self.progress, resuming=resuming,
-                        beat=act.get("beat"), bpm=act.get("bpm"))
+        await self.emit("exercise", id=key, kind=act["kind"], of=self.of, done=self.progress, resuming=resuming)
         if not resuming:
             state.paused = True         # if they speak while getting ready, it is simply on hold at zero
             await self.played()
             await asyncio.sleep(2.2 if act["body"] else 0.8)
+        elif not lead:                  # "sure, a little slower" has just been said, and leads straight in
+            await self.played()
+            self.repaced_at = time.monotonic()
+            await asyncio.sleep(0.5)
         state.paused, self.held_at = False, None
         self.coaching = key
         self.line_no += 1
         self.asked = f"({act['name']}: they are doing it now, along with Asha)"
-        lead = "resume" if self.progress else act.get("cue")
-        if lead:
-            await self.emit("line", id=self.line_no, text=self.lines[lead])
-            await self.until(time.monotonic() + max(1.2, await self.cue(lead) + 0.5))
+        opening = ("resume" if self.progress else act.get("cue")) if lead else None
+        if opening:
+            await self.emit("line", id=self.line_no, text=self.lines[opening])
+            await self.until(time.monotonic() + max(1.2, await self.cue(opening) + 0.5))
         await getattr(self, f"_{act['kind']}")(act)
         await self.emit("line", id=self.line_no, text=self.lines["pace_end" if act["kind"] == "pace" else "done"])
         await self.cue("pace_end" if act["kind"] == "pace" else "done")
         self.history.append({"role": "assistant", "content": self.lines["done"]})
         await self.played()
         self.coaching = None
+        again = state.full == key
         state.done.append(key)
         state.tried.append(key)
+        state.full = key
         await self.finish(key)
-        await self.take(Step("check_in", brain.GOALS["check_in"]))
+        await self.take(Step("check_in", brain.GOALS["check_in_again" if again else "check_in"]))
 
     async def finish(self, key: str, partly: bool = False):
         if self.progress:
             self.did[key] = self.did.get(key, 0) + self.progress
+            self.note_best(key, not partly)
             if partly:
                 self.state.done.append(key)
         self.progress = 0
         await self.emit("exercise_done", id=key, partly=partly)
 
+    def note_best(self, key: str, full: bool):
+        """What she builds on next time. A finished round counts for more than a longer unfinished one."""
+        kept = self.best.get(key)
+        if not kept or (full, self.progress) > (kept["full"], kept["n"]):
+            self.best[key] = {"n": self.progress, "full": full}
+
     async def _reps(self, act: dict):
-        start, first = time.monotonic(), self.progress
-        for rep in range(first, act["count"]):
-            at = start + (rep - first) * act["beat"]
+        start, first, beat = time.monotonic(), self.progress, act["beat"] * self.state.tempo
+        for rep in range(first, self.of):
+            at = start + (rep - first) * beat
             await self.until(at)
-            await self.beat("rep", rep + 1, act["beat"])
+            await self.beat("rep", rep + 1, beat)
             used = await self.cue(str(rep))
-            extra = {3: "mid", 5: "two_more"}.get(rep)
-            if extra and used + len(await clip(self.lang, extra)) / BYTES_PER_SECOND + 0.6 < act["beat"]:
+            extra = {3: "mid", self.of - 3: "two_more"}.get(rep)
+            if extra and used + len(await clip(self.lang, extra)) / BYTES_PER_SECOND + 0.6 < beat:
                 await self.until(at + used + 0.4)
                 await self.cue(extra)
-            await self.until(at + act["beat"] - 0.05)
+            await self.until(at + beat - 0.05)
             self.progress = rep + 1
 
     async def _hold(self, act: dict):
-        for n in range(self.progress, act["count"]):
-            for phase, seconds, key in (("on", act["on"], act.get("hold", "hold")), ("off", act["off"], "release")):
+        on, off = act["on"] * (0.7 if self.state.light else 1), act["off"] * self.state.tempo      # slower means more rest, not a longer strain
+        for n in range(self.progress, self.of):
+            for phase, seconds, key in (("on", on, act.get("hold", "hold")), ("off", off, "release")):
                 moment = time.monotonic()
                 await self.beat(phase, n + 1, seconds)
                 await self.cue(key)
                 if phase == "off":
                     self.progress = n + 1
-                    if n + 1 == act["count"]:
+                    if n + 1 == self.of:
                         seconds = 2.5
                 await self.until(moment + seconds)
 
     async def _pace(self, act: dict):
         start, first = time.monotonic(), self.progress
-        await self.beat("pace", first, act["count"] - first, bpm=act["bpm"])
-        for second in range(first, act["count"]):
-            if second and second % 25 == 0 and act["count"] - second > 8:
+        await self.beat("pace", first, self.of - first, bpm=min(124, round(act["bpm"] / self.state.tempo)))
+        for second in range(first, self.of):
+            if second and second % 25 == 0 and self.of - second > 8:
                 await self.cue("pace_mid")
             await self.until(start + second - first + 1)
             self.progress = second + 1
 
     async def _breath(self, act: dict):
-        for n in range(self.progress, act["count"]):
+        for n in range(self.progress, self.of):
             for phase in ("in", "out"):
                 spoken = len(await clip(self.lang, phase)) / BYTES_PER_SECOND
-                moment, seconds = time.monotonic(), max(act[phase], spoken + 0.6)
+                moment, seconds = time.monotonic(), max(act[phase] * self.state.tempo, spoken + 0.6)
                 await self.beat(phase, n + 1, seconds)
-                if n < 3 or n == act["count"] - 1:      # once it has settled, the screen and the quiet are enough
+                if n < 3 or n == self.of - 1:      # once it has settled, the screen and the quiet are enough
                     await self.cue(phase)
                 await self.until(moment + seconds)
             self.progress = n + 1
 
     async def _wave(self, act: dict):
-        for n in range(self.progress, act["count"]):
+        for n in range(self.progress, self.of):
             spoken = len(await clip(self.lang, f"surf{n}")) / BYTES_PER_SECOND
-            moment, seconds = time.monotonic(), max(act["each"], spoken + 3.5)
+            moment, seconds = time.monotonic(), max(act["each"] * self.state.tempo, spoken + 3.5)
             await self.beat("wave", n + 1, seconds)
             await self.emit("line", id=self.line_no, text=self.lines["surf"][n])
             if self.captions_in:
@@ -551,6 +578,14 @@ class Call:
                     if self.talking and not self.coaching:
                         await self.hush()
                     await self.on_caller(text, typed=True)
+                elif event.get("type") == "choice" and event.get("id") in brain.CHOICES:
+                    if self.talking and not self.coaching:
+                        await self.hush()
+                    await self.on_caller(str(event.get("text") or event["id"]).strip()[:80], typed=True, form=dict(brain.CHOICES[event["id"]]))
+                elif event.get("type") == "pace" and event.get("to") in ("slower", "faster") and self.coaching not in (None, "reason"):
+                    await self.pause(by_voice=False)
+                    changed = brain.repace(self.state, event["to"])
+                    self.turn = self.spawn(self.guarded(self.take(Step("repace", line=event["to"], then="resume") if changed else Step("resume", then="resume"))))
                 elif event.get("type") == "pause":
                     await self.pause(by_voice=False)
                 elif event.get("type") == "resume":
@@ -580,6 +615,7 @@ class Call:
             self.spawn(sarvam.wake())
             self.spawn(warm(self.lang))
             self.turn = self.spawn(self.say(greeting))
+            await self.emit("choices", ids=brain.choices(self.state, "greet"))
             self.spawn(self.watch_silence())
             try:
                 await asyncio.wait_for(self.over.wait(), MAX_CALL_SECONDS)
@@ -595,8 +631,9 @@ class Call:
             state = self.state
             if self.progress and state.activity:        # hung up in the middle: what they did still counts
                 self.did[state.activity] = self.did.get(state.activity, 0) + self.progress
+                self.note_best(state.activity, False)
             await self.emit("ended", why=self.why_ended, seconds=seconds, before=state.before, after=state.after, change=state.change,
-                            did=self.did, trigger=state.trigger, place=state.place, reason=state.reason, plan=state.plan,
+                            did=self.did, records={k: {**v, "felt": state.felt.get(k)} for k, v in self.best.items()}, trigger=state.trigger, place=state.place, reason=state.reason, plan=state.plan,
                             slipped=state.slipped, mode=state.mode)
             await asyncio.gather(self.voice.close(), self.ears.close(), return_exceptions=True)
             if self.latencies:

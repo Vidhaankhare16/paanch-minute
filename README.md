@@ -4,7 +4,29 @@
 
 **Try it now: https://paanch-minute-822987556610.asia-south1.run.app** (no sign-up; if you can't speak, you can type)
 
-Built for the Sarvam Year-End Hackathon, "Hit the Gym" track.
+Built for the Sarvam Year-End Hackathon, "Hit the Gym" track. [![tests](https://github.com/Vidhaankhare16/paanch-minute/actions/workflows/tests.yml/badge.svg)](https://github.com/Vidhaankhare16/paanch-minute/actions/workflows/tests.yml)
+
+## In two minutes
+
+| Question | Answer | Where to check |
+|---|---|---|
+| **Does it work?** | It is live. Tap Call Asha, say "I'm at home and I want a cigarette", and you are doing squats within a minute. No microphone? Every question has answers you can tap. | [Live site](https://paanch-minute-822987556610.asia-south1.run.app), [`tests/`](tests) |
+| **How deep does it use Sarvam?** | Saaras listens in real time, Sarvam 105B understands and replies, Bulbul speaks and counts, Translate writes the captions, Voice Agents rings a phone. The product cannot exist without them. | [Table below](#sarvam-at-the-centre) |
+| **Is it useful?** | In India's last national survey, 38.5% of smokers had tried to quit in the past 12 months ([GATS 2, 2016-17](https://cdn.who.int/media/docs/default-source/searo/india/health-topic-pdf/tobacco/gats-india-2016-17-factsheet.pdf)). Asha is for the few minutes when a craving hits and nobody is there. | [The evidence](#why-these-exercises) |
+| **What is new here?** | A coach you can talk to in the middle of a set. Ask a question and she stops, answers and picks up at the same count. Say "slower" and the beat changes. | [`app/session.py`](app/session.py) |
+| **Is it finished?** | Eight languages, memory you can see and delete, safety rules in plain code, tests on every push. | [Safety](#safety), [`tests/test_brain.py`](tests/test_brain.py) |
+
+```mermaid
+flowchart LR
+  you([You speak or tap]) --> saaras[Saaras v4<br/>hears you live]
+  saaras --> read[Sarvam 105B<br/>fills in a small form]
+  read --> rules{{Plain Python<br/>picks the next step}}
+  rules -->|words to say| write[Sarvam 105B<br/>phrases that one step]
+  rules -->|exercise| beat[Server clock<br/>keeps the count]
+  write --> bulbul[Bulbul v4]
+  beat --> bulbul
+  bulbul --> ear([You hear Asha and move])
+```
 
 ![Home page, the introduction, a call that opens with something Asha remembers, chair squats, an exercise on hold, slow breathing, and the summary after a call](docs/screens.png)
 
@@ -27,6 +49,8 @@ That is from a real test call on the live site, slightly shortened.
 - **She never asks for a score.** You say how it feels, in your own words.
 - **She offers, with the reason, and you choose.** Say no, and she suggests something else or simply talks.
 - **Speak in the middle of an exercise and she stops**, answers you, and continues from the same count. Panting or counting along does not interrupt it.
+- **She keeps to your pace.** "Slower", "faster" or "this is too hard" changes the beat for the voice, the figure and the count together.
+- **She builds you up.** If the craving eases after a full set, she may offer one more round. Finish eight squats today and she suggests ten next time, up to twelve. If a set felt hard, she brings it down.
 - **She plays your own voice back to you.** On a good day, you or your child record why you are quitting. When the craving loosens, you hear it.
 - **You leave with one small plan** for the next time that trigger comes.
 - **She remembers.** "Hello Meera, it's Asha. I remember you have an exam on Friday." Your reason, what helped, your plan and your health answer carry over between calls, in the browser and on the phone, so she never starts from scratch. You can see every note and remove it.
@@ -59,7 +83,9 @@ Asha's manner follows motivational interviewing, the way many tobacco counsellor
 
 **Memory without a database.** After a call, the model turns the transcript into at most ten short notes ([`app/memory.py`](app/memory.py)). They go back to the caller's browser and return with the next call. After a phone call, the app collects the transcript from Sarvam's analytics API and updates the same notes. Dark moments are never written down, and health goes into its own field, which the exercise rules read.
 
-**The beat is real.** Repetitions are timed by the server, not by a language model guessing at pauses, and the figure on screen moves with the count.
+**The beat is real.** Repetitions are timed by the server, not by a language model guessing at pauses, and the figure on screen moves with the count. "Slower" stretches that clock, so the voice, the figure and the metronome change together.
+
+**A tap needs no model.** Each answer you can tap maps straight to the form the rules read ([`CHOICES`](app/brain.py)), so a whole call works in a noisy street or without a microphone.
 
 **It is quick.** In eight test calls to the live site, the median time from the end of the caller's voice to the first sound of Asha's was about **1.35 seconds** (40 replies, slowest 2.4).
 
@@ -125,7 +151,7 @@ The service account that runs it needs the Secret Manager Secret Accessor role o
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest                    # rules, voice recovery and phone limits, no API needed
-python -m tests.live_understand     # 58 sample caller lines through the model
+python -m tests.live_understand     # 73 sample caller lines through the model
 python -m tests.live_call           # whole calls: a synthetic caller speaks, interrupts, panics (server must be running)
 ```
 
@@ -135,6 +161,7 @@ python -m tests.live_call           # whole calls: a synthetic caller speaks, in
 
 - It has been tested with synthetic callers and one real phone call, not yet with a group of people who are quitting.
 - The fixed lines in languages other than Hindi and English still need a native speaker's review. We checked the exercise instructions by translating them back.
+- Changing the pace, one more round, and building up from call to call work in the browser call. The phone agent coaches the same exercises without them.
 - Use a phone or laptop with echo cancellation, or earphones, so Asha does not hear herself.
 
 MIT licence. The turn-taking ideas (ignoring "hmm", never cutting a caller short) come from lessons learned on our earlier project, Kisan Setu; the code here is new.

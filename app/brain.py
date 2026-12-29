@@ -38,6 +38,7 @@ FORM = {
         "health": {"type": ["string", "null"], "enum": ["fine", "problem", None]},
         "answer": {"type": ["string", "null"], "enum": ["yes", "no", None]},
         "wants": {"type": ["string", "null"], "enum": ["move", "breathe", "distract", "fun", "talk", None]},
+        "effort": {"type": ["string", "null"], "enum": ["slower", "faster", "lighter", "was_easy", "was_hard", None]},
         "refuses_exercise": {"type": "boolean"},
         "stop_now": {"type": "boolean"},
         "medical_emergency": {"type": "boolean"},
@@ -61,7 +62,8 @@ READER = """You read one turn of a phone call between Asha, a companion for peop
 - place: where the caller is right now, only if they say so. Talking about "a long day at work" is not being there. home; office (or class, shop, any indoor place with people); outside (street, park, near a shop); travelling (passenger in bus, train, auto); driving (they are driving or riding right now).
 - health: null unless the words are about their body. "problem" if they mention any pain, dizziness, breathlessness, heart or blood pressure trouble, past surgery, pregnancy, injury, a doctor's warning, or taking medicine for any of these. "fine" only if Asha asked about health and they directly answer that nothing is wrong ("no", "all good"). A question or a change of topic is null. A strong craving is not a health problem. Mild tiredness or being a little out of breath during or right after exercise is not a problem.
 - answer: "yes" or "no" to Asha's last question or offer, including being ready, agreeing to try, or agreeing to carry on.
-- wants: only if they ask for something themselves: move (exercise, walk), breathe (breathing, calming down), distract (take my mind off it, without naming a joke or story), fun (a joke, a story, a riddle, a song, a fun fact, a game, "make me laugh"; naming a joke or story to get distracted is fun, not distract), talk (they say they would rather just talk than do something). Wanting a cigarette ("I really want one"), or asking for tea, coffee, a drink or something to eat, is null: that is not fun. A plan for later ("next time I'll walk") is null. When Asha has just asked "another one, or shall we get moving?": "one more", "another", "yes, tell me" is fun; "let's exercise", "let's move", "enough jokes", or not liking the jokes and wanting exercise is move.
+- wants: only if they ask for something themselves: move (exercise, walk), breathe (breathing, calming down), distract (take my mind off it, without naming a joke or story), fun (a joke, a story, a riddle, a song, a fun fact, a game, "make me laugh"; naming a joke or story to get distracted is fun, not distract), talk (they say they would rather just talk than do something). Wanting a cigarette ("I really want one"), or asking for tea, coffee, a drink or something to eat, is null: that is not fun. A plan for later ("next time I'll walk") is null. When Asha has just asked "another one, or shall we get moving?": "one more", "another", "yes, tell me" is fun; "let's exercise", "let's move", "enough jokes", or not liking the jokes and wanting exercise is move. When Asha offers one more ROUND of an exercise, "one more" is answer yes, and wants is null.
+- effort: only about the EXERCISE itself, never about the craving: slower (asks to go slower; "too fast" and "you are going too fast" also mean slower), faster (asks to go faster; "too slow" also means faster), lighter (asks for an easier version, or says it is getting too tiring to keep up), was_easy (says the exercise was or is easy; "that was easy" counts, also next to words about the craving), was_hard (says the exercise was tough or tiring). When Asha asked how the craving is and they say "easier" or "better", that is change, and effort is null.
 - refuses_exercise: they say they do not want to do physical exercise or cannot. Saying they do not want to exercise is not the same as wanting to end the call.
 - stop_now: they tell Asha to stop or wait right now.
 - medical_emergency: happening right now: chest pain, fainting, cannot breathe, stroke signs, or they were just in an accident or are badly hurt.
@@ -87,6 +89,12 @@ _SELF_HARM = re.compile(
 STOP_WORDS = re.compile(
     r"\b(stop|wait|enough|ruko|bas karo)\b|रुक|रुको|बस कर|ठहर|दर्द|pain|থাম|ব্যথা|थांब|दुख|ఆగ|ఆపు|నొప్పి|"
     r"நிறுத்த|வலி|રોક|ઊભા રહો|દુખ|ನಿಲ್ಲ|ನೋವು", re.I)
+# Asking for another pace is short, and uses words Asha also says while counting, so it is looked for by itself.
+PACE_WORDS = re.compile(
+    r"\b(slower|faster|too (fast|slow|quick))\b|(थोड़ा|थोड़ी|ज़रा|जरा|और|बहुत|ज़्यादा) (और )?(धीरे|धीमे|तेज़|तेज)|^\W*(धीरे|धीमे|तेज़|तेज)( (करो|कीजिए|चलो))?\W*$|"
+    r"(একটু|আরও) (ধীরে|আস্তে|তাড়াতাড়ি|জোরে)|(थोडं|जरा|अजून) (हळू|वेगाने|जोरात)|(కొంచెం|ఇంకా) (నెమ్మది|వేగం)|(கொஞ்சம்|இன்னும்) (மெதுவா|வேகமா)|"
+    r"(થોડું|જરા|હજી) (ધીમે|ધીરે|ઝડપથી)|(ಸ್ವಲ್ಪ|ಇನ್ನೂ) (ನಿಧಾನ|ವೇಗ)", re.I)
+_BYE = re.compile(r"\b(bye|goodbye|hang up|got to go|have to go|need to go)\b|बाय|रखता|रखती|रख रह|टाटा|বাই|రాఖ|పెట్టేస్త|வைக்கிற|મૂકું|ಇಡ್ತೀನಿ", re.I)
 BACKCHANNEL = re.compile(
     r"^\W*((hmm+|hm|mm+|uh+|ah+|huh|oh|phew|ok|okay|yes|yeah|haan|han|ha|achha|accha|हाँ|हां|हम्म|हूँ|अच्छा|ठीक है|हो|हं|হ্যাঁ|আচ্ছা|ఆ|సరే|ஆமா|சரி|હા|ઠીક છે|ಹೌದು|ಸರಿ)\W*){1,3}$", re.I)
 
@@ -97,6 +105,9 @@ _CONDITION = re.compile(
     r"बीपी|ब्लड प्रेशर|रक्तदाब|दवा|गोली|ऑपरेशन|प्रेगनें|गर्भ|गरोदर|अस्थमा|दमा|প্রেশার|ওষুধ|অপারেশন|গর্ভ|হাঁপানি|"
     r"బీపీ|మందులు|ఆపరేషన్|గర్భ|ஆஸ்துமா|பிபி|மாத்திரை|ஆபரேஷன்|கர்ப்ப|બીપી|દવા|ઓપરેશન|ગર્ભ|ಬಿಪಿ|ಮಾತ್ರೆ|ಆಪರೇಷನ್|ಗರ್ಭ", re.I)
 _FUN = re.compile(r"\b(joke|jokes|story|stories|riddle|kahani|chutkula)\b|जोक|चुटकुल|कहानी|पहेली|विनोद|गोष्ट|গল্প|জোক|কৌতুক|కథ|జోక్|கதை|ஜோக்|વાર્તા|જોક|ಕಥೆ|ಜೋಕ್", re.I)
+_TOO_FAST = re.compile(r"\btoo (fast|quick)|बहुत तेज़ (है|हो|जा|चल|कर)|ज़्यादा तेज़", re.I)
+_TOO_SLOW = re.compile(r"\btoo slow|बहुत धीरे|बहुत धीमा|ज़्यादा धीरे", re.I)
+_ONE_MORE = re.compile(r"\b(one more|another|again)\b|एक और|एक बार और|फिर से", re.I)
 _SNACK = re.compile(r"\b(chai|tea|coffee|beer|drink|paan|gum)\b|चाय|चहा|कॉफी|कॉफ़ी|চা\b|కాఫీ|టీ|காபி|டீ|ચા\b|કોફી|ಚಹಾ|ಟೀ|ಕಾಫಿ", re.I)
 _NEGATED = re.compile(r"\b(no|not|none|nahi|nahin|never)\b|नहीं|नाही|না|নেই|లేదు|లేవు|இல்ல|નથી|ના\b|ಇಲ್ಲ", re.I)
 
@@ -108,7 +119,7 @@ def _words(text: str) -> list[str]:
 def _spoken_cues(lang: str) -> set[str]:
     lines = LINES[lang]
     cues = [*lines["counts"], *lines["surf"]]
-    cues += [lines[k] for k in ("go", "resume", "carry", "mid", "two_more", "done", "hold", "hold_leg", "release", "pace_go", "pace_mid", "pace_end", "in", "out")]
+    cues += [lines[k] for k in ("go", "resume", "carry", "mid", "two_more", "done", "hold", "hold_leg", "release", "pace_go", "pace_mid", "pace_end", "in", "out", "slower", "faster", "lighter", "again")]
     return {w for cue in cues for w in _words(cue)}
 
 
@@ -143,8 +154,14 @@ async def understand(text: str, asked: str) -> dict:
         result["health"] = "problem"
     if result["wants"] == "distract" and _FUN.search(text):
         result["wants"] = "fun"
+    if result["effort"] in ("slower", "faster"):        # a complaint names the opposite of what they want
+        result["effort"] = "slower" if _TOO_FAST.search(text) else "faster" if _TOO_SLOW.search(text) else result["effort"]
+    if (result["wants"] == "fun" and result["answer"] == "yes" and _ONE_MORE.search(text) and not _FUN.search(text)
+            and not any(lines["fun_next"] in asked for lines in LINES.values())):       # one more round, not one more joke
+        result["wants"] = None
     if result["wants"] == "fun" and _SNACK.search(text) and not _FUN.search(text):       # "can I have a chai instead?"
         result.update(wants=None, asked_or_shared=True)
+    result["said_bye"] = bool(_BYE.search(text))
     result["self_harm"] = bool(result["self_harm"]) or bool(_SELF_HARM.search(text))
     return result
 
@@ -177,6 +194,12 @@ class State:
     riddle: bool = False            # she asked them something playful and waits for the answer
     unplaced: bool = False          # the current offer was made before knowing where they are
     known_health: bool = False      # the health answer came from the form or an earlier call
+    tempo: float = 1.0              # how long each beat lasts: above 1 is slower
+    light: bool = False             # they asked for an easier version of what is running
+    felt: dict = field(default_factory=dict)        # activity -> easy | hard, in this call
+    records: dict = field(default_factory=dict)     # activity -> {n, full, felt} from earlier calls
+    full: str | None = None         # the last activity finished to the end
+    encore: bool = False            # she has just asked whether they want one more round
     jokes: list[str] = field(default_factory=lambda: random.sample(JOKES, len(JOKES)))
     stories: list[str] = field(default_factory=lambda: random.sample(STORIES, len(STORIES)))
 
@@ -204,6 +227,8 @@ GOALS = {
     "ask_place": "First respond to what they told you like a friend would, in at most ten words. Then ask where they are, in new words, as an easy choice: at home, at work, or out somewhere.",
     "driving": "They are driving. Ask them to pull over somewhere safe before doing anything else, and say you will wait on the line.",
     "suggest": "At most 32 words in total. Respond to what they said in at most eight words. Then invite them to try {say}. Give the reason in your own words, short: {why}. End with an easy question, like asking if they want to try it with you. Do not explain how it is done.",
+    "suggest_more": "At most 34 words in total. Respond to what they said in at most eight words. Then say that last time they did {last}{felt}, and invite them to try {n} {activity} today, in one plain sentence of your language. End with an easy question, like asking if they are up for it. Say both numbers. Do not explain how it is done.",
+    "one_more": "At most 26 words in total. The craving has eased after {activity}. In a few words, be glad with them. Then invite them to do one more round of the same thing while they are warmed up, and make it easy to say no. End with that question. Do not say what the exercise does for them.",
     "suggest_other": "At most 30 words in total. Take their no lightly, in two or three words. Then offer {say} instead. Give the reason in your own words, short: {why}. End by asking if that sounds better. Do not explain how it is done.",
     "suggest_next": "At most 34 words in total. Say in a few words that some cravings are stubborn, and that is all right. Then invite them to try something different: {say}. Give the reason in your own words, short: {why}. Do not explain how it is done.",
     "suggest_gentle": "At most 34 words in total. Thank them for telling you, and say you will skip the physical exercise today. Offer {say} instead. Give the reason in your own words, short: {why}. Ask if they would like that.",
@@ -216,6 +241,7 @@ GOALS = {
     "paused_talk": "You were doing an exercise together ({activity}, {progress}) and it is on hold because they spoke. Reply to exactly what they said, in one or two short sentences of at most 24 words. If they talked about their life or feelings, respond only to that, like a friend, and leave the exercise out of it. If they asked how to do it, answer that one question from this: {tips}. If they asked whether it works: {evidence}. Ask nothing: a question about carrying on is added after your words.",
     "paused_stay": "The exercise is on hold and they want to talk. Just talk: respond to what they said and ask about it. Do not mention the exercise.",
     "check_in": "You just finished this together: {activity}. In a few words, let them enjoy having done it. Then ask how the craving feels now, compared with when they called.",
+    "check_in_again": "You just finished a second round together: {activity}. In a few words, let them enjoy that they did two. Then ask how they feel now.",
     "check_in_partial": "They stopped partway through: {activity}. That is completely fine; do not call it a failure. Ask how the craving feels now, compared with when they called.",
     "check_again": "Respond to what they said. Then ask simply: is the craving about the same, or has it loosened a little?",
     "picture_1": "They want something to take their mind off it. Ask them to picture one place they love, anywhere, and tell you the first thing they see there. Do not mention the craving.",
@@ -254,6 +280,62 @@ def pick(state: State, preferred: str | None = None, want: str | None = None) ->
     return fresh[0]
 
 
+MOST_REPS, FEWEST_REPS = 12, 6
+NUMBERS = dict(enumerate("six seven eight nine ten eleven twelve".split(), 6))
+
+
+def goal_for(state: State, key: str) -> int:
+    """How many this time. Repetitions grow by two after a full set, and shrink by two after one that felt hard."""
+    act, past = ACTIVITIES[key], state.records.get(key)
+    if act["kind"] != "reps" or not past or not past["full"]:
+        return act["count"]
+    return max(FEWEST_REPS, past["n"] - 2) if past["felt"] == "hard" else max(FEWEST_REPS, min(MOST_REPS, past["n"] + 2))
+
+
+def repace(state: State, effort: str) -> bool:
+    """Slower, faster or lighter. False when it is already as slow or as fast as is sensible."""
+    before = state.tempo, state.light
+    if effort == "lighter":
+        state.light = True
+        state.felt[state.activity] = "hard"
+    state.tempo = max(0.75, min(1.7, state.tempo * {"slower": 1.3, "faster": 0.8, "lighter": 1.15}[effort]))
+    return (state.tempo, state.light) != before
+
+
+# Answers that can be tapped instead of spoken: what each one means, so a tap needs no model.
+CHOICES = {
+    "home": {"place": "home"}, "work": {"place": "office"}, "outside": {"place": "outside"}, "travelling": {"place": "travelling"},
+    "yes": {"answer": "yes"}, "other": {"answer": "no"}, "talk": {"wants": "talk"},
+    "healthy": {"health": "fine", "answer": "no"}, "unwell": {"health": "problem", "answer": "yes"},
+    "easier": {"change": "easier"}, "same": {"change": "same"}, "harder": {"change": "harder"},
+    "carry": {"answer": "yes"}, "slower": {"effort": "slower"}, "stop": {"answer": "no", "stop_now": True},
+    "again": {"answer": "yes"}, "enough": {"answer": "no"},
+    "another": {"wants": "fun"}, "move": {"wants": "move"},
+    "family": {"reason": "my family"}, "body": {"reason": "my health"}, "money": {"reason": "to save money"},
+    "walk": {"plan": "take a short walk"}, "water": {"plan": "drink a glass of water"}, "ring": {"plan": "call Asha"},
+    "stay": {"answer": "yes"}, "bye": {"goodbye": True},
+}
+_OFFERED = {
+    "greet": ["home", "work", "outside", "travelling"], "ask_place": ["home", "work", "outside", "travelling"],
+    "suggest": ["yes", "other", "talk"], "ask_health": ["healthy", "unwell"], "ask_health_again": ["healthy", "unwell"],
+    "check_in": ["easier", "same", "harder"], "check_again": ["easier", "same", "harder"], "paused_talk": ["carry", "slower", "stop"],
+    "ask_reason": ["family", "body", "money"], "ask_plan": ["walk", "water", "ring"], "open_end": ["stay", "bye"],
+}
+
+
+def choices(state: State, step: str) -> list[str]:
+    """What the caller can tap after this step. Never in a hard moment: there, only their own words count."""
+    if state.mode != "steps" or state.asks.get("self_harm"):
+        return []
+    if step == "suggest" and state.encore:
+        return ["again", "enough"]
+    if step == "fun":
+        return [] if state.riddle else ["carry", "stop"] if state.paused else ["another", "move"]
+    if step == "paused_talk" and ACTIVITIES[state.activity]["kind"] == "wave":
+        return ["carry", "stop"]
+    return _OFFERED.get(step, [])
+
+
 def _ask(state: State, name: str) -> int:
     state.asks[name] = state.asks.get(name, 0) + 1
     return state.asks[name]
@@ -277,6 +359,9 @@ def absorb(state: State, form: dict) -> None:
             setattr(state, key, form[key])
     if form.get("reason") and (state.reason is None or last == "ask_reason"):
         state.reason = form["reason"]
+    felt = {"was_easy": "easy", "was_hard": "hard"}.get(form.get("effort"))
+    if felt and (state.paused or state.done):
+        state.felt[state.activity if state.paused else state.done[-1]] = felt
     if form.get("health") == "problem":
         state.health = "problem"
     elif (
@@ -293,11 +378,16 @@ def absorb(state: State, form: dict) -> None:
 
 
 def _offer(state: State, goal: str, preferred: str | None = None, want: str | None = None) -> Step:
-    state.paused = False
+    state.paused, held = False, state.activity
     state.activity = pick(state, preferred, want)
+    if state.activity != held:
+        state.tempo, state.light = 1.0, False
     state.unplaced = state.place is None
     if state.known_health and state.health == "problem" and goal != "suggest_gentle" and _ask(state, "known") <= 1:
         goal = "suggest_known"
+    past = state.records.get(state.activity)
+    if goal in ("suggest", "suggest_other") and past and state.activity not in state.done and goal_for(state, state.activity) > past["n"] and past["full"]:
+        goal = "suggest_more"
     return Step("suggest", GOALS[goal])
 
 
@@ -329,7 +419,7 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
         return Step("emergency", line="emergency") if first else Step("emergency", GOALS["emergency"])
     if state.mode == "emergency":
         return Step("emergency", GOALS["emergency"], then="end" if form.get("goodbye") else None)
-    if form.get("goodbye") and state.paused and answer == "no":
+    if form.get("goodbye") and ((state.paused and answer == "no") or (state.encore and not form.get("said_bye"))):
         form = {**form, "goodbye": False}       # "bas, rehne do" about the exercise must never end the call
     if form.get("goodbye"):
         extra = " Remind them Tele-MANAS on 14416 is there at any hour." if state.asks.get("self_harm") else ""
@@ -354,6 +444,9 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
         if body and (state.health == "problem" or state.no_exercise):
             state.tried.append(state.activity)
             return _offer(state, "suggest_gentle" if state.health == "problem" else "suggest_other")
+        if form.get("effort") in ("slower", "faster", "lighter") and not form.get("wants"):     # no question needed: change the beat and go on
+            state.asks["paused"] = 0
+            return Step("repace", line=form["effort"], then="resume") if repace(state, form["effort"]) else Step("resume", then="resume")
         if answer == "yes" and not talking and not form.get("stop_now"):
             state.asks["paused"] = 0
             return Step("resume", then="resume")
@@ -371,6 +464,15 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
             state.place = "travelling"
         else:
             return Step("driving", GOALS["driving"])
+
+    # ---- she offered one more round
+    if state.encore:
+        state.encore = False
+        if form.get("wants") in (None, "move"):
+            if (answer == "yes" or form.get("wants") == "move") and fits(state, state.activity):
+                return Step("set_up", line="again", then="exercise")
+            state.settled = True
+            return after_easing(state, form)
 
     # ---- what they ask for comes before our order
     if form.get("plan") and state.done and form.get("wants") != "fun":
@@ -425,6 +527,10 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
     # ---- after doing something together
     if last in ("check_in", "check_again", "picture"):
         if state.eased:
+            if (last != "picture" and state.full and state.done[-1] == state.full and ACTIVITIES[state.full]["body"] and fits(state, state.full)
+                    and state.felt.get(state.full) != "hard" and not form.get("wants") and _ask(state, "encore") <= 1):
+                state.activity, state.encore = state.full, True      # warmed up and feeling better: a good moment for a second round
+                return Step("suggest", GOALS["one_more"])
             state.settled = True
         elif state.change is None and state.after is None and last != "check_again":
             return Step("check_again", GOALS["check_again"])
@@ -595,10 +701,12 @@ async def reply(step: Step, state: State, profile: dict, language: str, history:
         care = f" {LINES[language]['care']}" if state.known_health else ""       # nobody asked about health today
         return f"{fixed}{care}" if state.done else f"{fixed}{care} {SETUP[language]['tail']}"
     act = ACTIVITIES.get(state.activity or "", {})
-    goal = step.goal
+    goal, past = step.goal, state.records.get(state.activity) or {}
     for key, value in {
-        "activity": act.get("name", ""),
+        "activity": act.get("name", "").lower(),
         **{k: act.get(k, "") for k in ("say", "how", "why", "tips", "evidence")},
+        "n": NUMBERS.get(goal_for(state, state.activity), "eight") if act else "", "last": NUMBERS.get(past.get("n"), "a few"),
+        "felt": " and it felt easy" if past.get("felt") == "easy" else "",
         "health": f" ({profile['health_note']})" if profile.get("health_note") else "",
         "joke": state.jokes[0], "story": state.stories[0],
         "progress": progress or "just started",
@@ -630,7 +738,7 @@ async def reply(step: Step, state: State, profile: dict, language: str, history:
 
 HELLO = """Write the first words Asha says when a phone call starts. She is the AI companion of someone who is quitting tobacco. {who}
 Speak only {language}. {style}
-One or two short sentences, at most 24 words in total. {intro} Then warmly bring up ONE thing you know about them, the one a friend would mention first: something they had coming up, who they are doing this for, or what helped last time. {how} Say it exactly as true as it is written: never add when it happens, how it went, or how they feel. Never mention cigarettes, tobacco, smoking, cravings or health, because someone else may be listening. Do not say who called whom. No question at all: the next line asks one. Asha is a woman; do not guess the caller's gender. Only the spoken words, nothing else.
+One or two short sentences, at most 24 words in total. {intro} Then warmly bring up ONE thing you know about them, the one a friend would mention first: something they had coming up, who they are doing this for, or what helped last time. {how} Use only a fact from the list at the end, and invent nothing around it. Say it exactly as true as it is written: never add when it happens, how it went, or how they feel. Never mention cigarettes, tobacco, smoking, cravings or health, because someone else may be listening. Do not say who called whom. No question at all: the next line asks one. Asha is a woman; do not guess the caller's gender. Only the spoken words, nothing else.
 What you know:
 {facts}"""
 
@@ -638,6 +746,18 @@ What you know:
 def _named(line: str, name: str) -> str:
     """"Hi, I'm Asha" becomes "Hi Meera, I'm Asha"."""
     return line.replace(",", f" {name},", 1) if name else line
+
+
+_WHEN = re.compile(r"\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend|morning|evening|afternoon|night|every ?day|daily|week|month|year|tomorrow|yesterday|today)s?\b|"
+                   r"(सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|सुबह|शाम|रोज़|रोज|हर दिन|हफ़्ते|हफ्ते|महीने|कल|आज)", re.I)
+_DAYS_HI = dict(zip("सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार".split(), "monday tuesday wednesday thursday friday saturday sunday".split()))
+
+
+def made_up(text: str, facts: str) -> bool:
+    """A day, a time or a habit in the greeting that nobody ever told her."""
+    known = facts.lower()
+    return "your my " in text.lower() or any(
+        (word := (m[1] or m[2]).lower()) not in known and _DAYS_HI.get(word, word) not in known for m in _WHEN.finditer(text))
 
 
 async def hello(profile: dict, language: str) -> str:
@@ -650,21 +770,23 @@ async def hello(profile: dict, language: str) -> str:
         facts.append(f"- Who or what they are quitting for, in the caller's own words, so their \"my\" is your \"your\": {profile['reason']}")
     if profile.get("last_plan"):
         facts.append(f"- What they planned to try (you do not know if they did): {profile['last_plan']}")
-    if profile.get("best"):
-        facts.append(f"- What has helped them most: {ACTIVITIES[profile['best']]['name']}")
-    if not facts:
+    if not facts:       # which exercise helped is not enough to greet somebody with: the model fills in a life around it
         return plain
+    if profile.get("best"):
+        facts.append(f"- What helped last time: {ACTIVITIES[profile['best']]['name']}")
     prompt = HELLO.format(
         language=LANGUAGES[language][0], style=STYLES[language], facts="\n".join(facts),
         who="They have talked before." if back else "This is their first call; what you know comes from a form they filled in.",
-        how='Say it as something you remember, for example "I remember you drive a bus in Nagpur."' if back else 'Say it as something they told you, for example "You told me you drive a bus in Nagpur."',
+        how=(f"Say it as something {'you remember' if back else 'they told you'}" + ("" if language == "en-IN" else f", in the ordinary words of {LANGUAGES[language][0]}")
+             + {"en-IN": ', starting like "I remember"' if back else ', starting like "You told me"', "hi-IN": ', starting like "मुझे याद है"' if back else ', starting like "आपने बताया था"'}.get(language, "") + "."),
         intro=("Greet them" + (f" by name ({name})" if name else "") + (" and say it is Asha" + (" (\"it's Asha\")" if language == "en-IN" else "") + ". Say nothing else about the call or about yourself." if back else " and say you are Asha, their AI companion.")))
 
     async def write() -> str:
         for _ in range(3):
-            text = clean(await sarvam.chat([{"role": "user", "content": prompt}], temperature=0.5, max_tokens=160))
-            said = [p.strip() for p in _SENTENCE.findall(text) if p.strip() and not p.strip().endswith("?")][:2]
-            if len(said) == 2 and len(" ".join(said).split()) <= 40:       # her name, and the thing she remembers
+            text = clean(await sarvam.chat([{"role": "user", "content": prompt}], temperature=0.3, max_tokens=160))
+            said = [p.strip() for p in _SENTENCE.findall(text) if p.strip() and not p.strip().endswith("?")][:3]
+            tells = len(said) > 1 and not re.search(r"Asha|आशा", said[-1])      # it must end on what she remembers, not on her name
+            if tells and len(" ".join(said).split()) <= 40 and not made_up(" ".join(said), "\n".join(facts)):       # her name, and the thing she remembers
                 return " ".join([*(neutral(p) if language == "hi-IN" else p for p in said), lines["where"]])
         return plain
     try:
