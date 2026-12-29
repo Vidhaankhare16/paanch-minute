@@ -34,6 +34,12 @@ SCENARIOS = {
                  ["I'm at home, the craving is back", "Yes, let's do ten", "It has eased a lot", "No, that's enough"]),
     "progress_hindi": ("hi-IN", {"name": "अर्जुन", "calls": 1, "health": "fine", "records": {"chair_squats": {"n": 8, "full": True, "felt": "easy"}}, "best": "chair_squats"},
                        ["घर पर हूँ, फिर से मन कर रहा है", "हाँ, चलो", "@move:थोड़ा धीरे", "अब काफ़ी हल्का है", "नहीं, बस इतना ही"]),
+    "film": ("en-IN", {"name": "Arjun", "has_recording": True, "reason": "I want to be there for my family, and breathe easy again"},
+             ["I'm at home. I just had lunch and I really want a cigarette.", "Okay, let's do it", "No, nothing like that", "@move:How low should I go?", "Yes, let's carry on",
+              "@later:A little slower, please", "It's much better. That was easy.", "No, that's enough for now", "I want to be there for them", "After lunch, I'll go for a walk", "I'm good now. Thank you, Asha. Bye!"]),
+    "film_hindi": ("hi-IN", {"name": "Arjun", "calls": 1, "health": "fine", "best": "chair_squats", "last_plan": "go for a walk after lunch", "notes": ["Wants to be there for family"],
+                             "records": {"chair_squats": {"n": 8, "full": True, "felt": "easy"}}},
+                   ["घर पर हूँ, फिर से मन कर रहा है", "हाँ, चलो करते हैं"]),
     "hindi": ("hi-IN", {"calls": 3, "last_plan": "walk after chai", "habit": "cigarettes"},
               ["boss से झगड़ा हो गया, बहुत तेज़ मन कर रहा है", "office में हूँ", "हाँ, करते हैं", "नहीं, सब ठीक है", "थोड़ी कम हुई है", "मेरी बेटी के लिए", "पानी पी लूँगा", "अब ठीक हूँ, bye"]),
     "joke": ("en-IN", {"name": "Meera", "calls": 2, "health": "fine", "notes": ["Sister's wedding is in January", "Chair squats helped last time"]},
@@ -54,7 +60,7 @@ SCENARIOS = {
     "gujarati": ("gu-IN", {}, ["બહુ જોરદાર તલપ છે", "ઘરે છું", "હા, કરીએ", "ના, કોઈ તકલીફ નથી"]),
     "kannada": ("kn-IN", {}, ["ತುಂಬಾ ಜೋರಾಗಿದೆ", "ಮನೆಯಲ್ಲಿದ್ದೇನೆ", "ಸರಿ, ಮಾಡೋಣ", "ಇಲ್ಲ, ಯಾವ ತೊಂದರೆಯೂ ಇಲ್ಲ"]),
 }
-ENDS_ITSELF = ("english", "hindi")
+ENDS_ITSELF = ("english", "hindi", "film")
 
 
 CACHE = Path(tempfile.gettempdir()) / "paanch-caller-voices"
