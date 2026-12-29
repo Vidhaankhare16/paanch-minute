@@ -44,6 +44,9 @@ def test_slower_changes_the_beat_and_goes_straight_on():
 @pytest.mark.parametrize("asked, text, model, want", [
     ("(squats: they are doing it now)", "you're going too fast for me", {"effort": "faster"}, {"effort": "slower"}),
     ("(squats: they are doing it now)", "this is too slow", {"effort": "slower"}, {"effort": "faster"}),
+    ("(on hold; shall we carry on?)", "A little slower, please.", {"answer": "yes"}, {"effort": "slower"}),
+    ("(on hold; shall we carry on?)", "थोड़ा तेज़", {"answer": "yes"}, {"effort": "faster"}),
+    ("How is the craving?", "It's much better", {"change": "easier"}, {"effort": None}),
     ("Shall we do one more round?", "Okay, one more", {"wants": "fun", "answer": "yes"}, {"wants": None, "answer": "yes"}),
     (LINES["en-IN"]["fun_next"], "Yes, one more", {"wants": "fun", "answer": "yes"}, {"wants": "fun"}),
     ("Shall we do one more round?", "Yes, and another joke", {"wants": "fun", "answer": "yes"}, {"wants": "fun"}),

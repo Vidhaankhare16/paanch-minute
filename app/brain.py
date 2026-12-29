@@ -94,6 +94,8 @@ PACE_WORDS = re.compile(
     r"\b(slower|faster|too (fast|slow|quick))\b|(थोड़ा|थोड़ी|ज़रा|जरा|और|बहुत|ज़्यादा) (और )?(धीरे|धीमे|तेज़|तेज)|^\W*(धीरे|धीमे|तेज़|तेज)( (करो|कीजिए|चलो))?\W*$|"
     r"(একটু|আরও) (ধীরে|আস্তে|তাড়াতাড়ি|জোরে)|(थोडं|जरा|अजून) (हळू|वेगाने|जोरात)|(కొంచెం|ఇంకా) (నెమ్మది|వేగం)|(கொஞ்சம்|இன்னும்) (மெதுவா|வேகமா)|"
     r"(થોડું|જરા|હજી) (ધીમે|ધીરે|ઝડપથી)|(ಸ್ವಲ್ಪ|ಇನ್ನೂ) (ನಿಧಾನ|ವೇಗ)", re.I)
+_SLOWER = re.compile(r"\bslower\b|\bslow down\b|धीरे|धीमे|ধীরে|আস্তে|हळू|నెమ్మది|மெதுவா|ધીમે|ધીરે|ನಿಧಾನ", re.I)
+_FASTER = re.compile(r"\bfaster\b|\bspeed up\b|तेज़|तेज|তাড়াতাড়ি|वेगाने|వేగం|வேகமா|ઝડપથી|ವೇಗ", re.I)
 _BYE = re.compile(r"\b(bye|goodbye|hang up|got to go|have to go|need to go)\b|बाय|रखता|रखती|रख रह|टाटा|বাই|రాఖ|పెట్టేస్త|வைக்கிற|મૂકું|ಇಡ್ತೀನಿ", re.I)
 BACKCHANNEL = re.compile(
     r"^\W*((hmm+|hm|mm+|uh+|ah+|huh|oh|phew|ok|okay|yes|yeah|haan|han|ha|achha|accha|हाँ|हां|हम्म|हूँ|अच्छा|ठीक है|हो|हं|হ্যাঁ|আচ্ছা|ఆ|సరే|ஆமா|சரி|હા|ઠીક છે|ಹೌದು|ಸರಿ)\W*){1,3}$", re.I)
@@ -154,7 +156,9 @@ async def understand(text: str, asked: str) -> dict:
         result["health"] = "problem"
     if result["wants"] == "distract" and _FUN.search(text):
         result["wants"] = "fun"
-    if result["effort"] in ("slower", "faster"):        # a complaint names the opposite of what they want
+    if result["effort"] is None and PACE_WORDS.search(text):      # "a little slower, please" must never be missed
+        result["effort"] = "slower" if _SLOWER.search(text) else "faster" if _FASTER.search(text) else None
+    if result["effort"] in ("slower", "faster") or _TOO_FAST.search(text) or _TOO_SLOW.search(text):        # a complaint names the opposite of what they want
         result["effort"] = "slower" if _TOO_FAST.search(text) else "faster" if _TOO_SLOW.search(text) else result["effort"]
     if (result["wants"] == "fun" and result["answer"] == "yes" and _ONE_MORE.search(text) and not _FUN.search(text)
             and not any(lines["fun_next"] in asked for lines in LINES.values())):       # one more round, not one more joke
