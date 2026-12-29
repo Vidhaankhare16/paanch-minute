@@ -448,7 +448,7 @@ def next_step(state: State, form: dict, preferred: str | None = None) -> Step:
         if body and (state.health == "problem" or state.no_exercise):
             state.tried.append(state.activity)
             return _offer(state, "suggest_gentle" if state.health == "problem" else "suggest_other")
-        if form.get("effort") in ("slower", "faster", "lighter") and not form.get("wants"):     # no question needed: change the beat and go on
+        if form.get("effort") in ("slower", "faster", "lighter") and form.get("wants") in (None, "move"):     # no question needed: change the beat and go on
             state.asks["paused"] = 0
             return Step("repace", line=form["effort"], then="resume") if repace(state, form["effort"]) else Step("resume", then="resume")
         if answer == "yes" and not talking and not form.get("stop_now"):

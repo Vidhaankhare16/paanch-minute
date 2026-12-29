@@ -61,6 +61,7 @@ def test_what_the_model_mixes_up_is_put_right(monkeypatch, asked, text, model, w
 
 @pytest.mark.parametrize("text", ["slower", "a bit faster please", "थोड़ा धीरे", "धीरे", "ज़रा तेज़ करो", "একটু আস্তে", "थोडं हळू", "కొంచెం నెమ్మదిగా", "கொஞ்சம் மெதுவா", "થોડું ધીમે", "ಸ್ವಲ್ಪ ನಿಧಾನವಾಗಿ"])
 def test_a_short_wish_for_another_pace_is_heard(text):
+    assert turn(on_hold(), effort="slower", wants="move", answer="yes").name == "repace"        # the model often adds these two
     assert PACE_WORDS.search(text)
 
 
