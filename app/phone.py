@@ -15,7 +15,7 @@ from .memory import activities_in
 URL = "https://apps.sarvam.ai/api/outbounds/v1/orgs/{org}/workspaces/{workspace}/outbounds"
 RESULTS = "https://apps.sarvam.ai/api/analytics/v1/{org}/{workspace}/{agent}"
 PER_NUMBER = 8          # calls to one number per day
-PER_DAY = 40            # calls overall per day
+PER_DAY = 100           # calls overall per day
 _calls: dict[str, deque] = defaultdict(deque)
 
 

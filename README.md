@@ -10,7 +10,7 @@ Built for the Sarvam Year-End Hackathon, "Hit the Gym" track. [![tests](https://
 
 | Question | Answer | Where to check |
 |---|---|---|
-| **Does it work?** | It is live. Tap Call Asha, say "I'm at home and I want a cigarette", and you are doing squats within a minute. No microphone? Every question has answers you can tap. | [Live site](https://paanch-minute-822987556610.asia-south1.run.app), [`tests/`](tests) |
+| **Does it work?** | It is live. Tap Call Asha, choose your phone or the browser, say "I'm at home and I want a cigarette", and you are doing squats within a minute. No microphone? Every question has answers you can tap. | [Live site](https://paanch-minute-822987556610.asia-south1.run.app), [`tests/`](tests) |
 | **How deep does it use Sarvam?** | Saaras listens in real time, Sarvam 105B understands and replies, Bulbul speaks and counts, Translate writes the captions, Voice Agents rings a phone. The product cannot exist without them. | [Table below](#sarvam-at-the-centre) |
 | **Is it useful?** | In India's last national survey, 38.5% of smokers had tried to quit in the past 12 months ([GATS 2, 2016-17](https://cdn.who.int/media/docs/default-source/searo/india/health-topic-pdf/tobacco/gats-india-2016-17-factsheet.pdf)). Asha is for the few minutes when a craving hits and nobody is there. | [The evidence](#why-these-exercises) |
 | **What is new here?** | A coach you can talk to in the middle of a set. Ask a question and she stops, answers and picks up at the same count. Say "slower" and the beat changes. | [`app/session.py`](app/session.py) |

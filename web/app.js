@@ -525,7 +525,27 @@ function showAfter(c) {
 
 // ------------------------------------------------------------------ buttons
 
-$("call").onclick = async () => {
+// The way in: a few words about you the first time, then a call on your phone or here in the browser.
+const phoneOrHere = () => { $("start-form").hidden = true; $("ways").hidden = false; };
+let after = phoneOrHere;
+function begin(next) {
+  if (store.get("met", 0) || me.name || me.reason || calls.length) return next();
+  after = next; $("start-form").hidden = false; $("ways").hidden = true;
+  $("start-name").value = me.name; $("start-habit").value = me.habit; $("start-why").value = me.reason;
+  $("start-language").replaceChildren(...[...$("language").options].map((o) => new Option(o.text, o.value))); $("start-language").value = me.language;
+  $("start").showModal();
+}
+$("start-form").onsubmit = (e) => {
+  e.preventDefault();
+  const why = $("start-why").value.trim();
+  Object.assign(me, { name: $("start-name").value.trim(), habit: $("start-habit").value, language: $("start-language").value, reasonTyped: why !== me.reason ? !!why : me.reasonTyped, reason: why });
+  store.set("me", me); store.set("met", 1); $("language").value = me.language; paintWords(); paintHome(); after();
+};
+for (const b of document.querySelectorAll("#start .close")) b.onclick = () => $("start").close();
+$("call").onclick = () => (config.phone ? begin(() => { phoneOrHere(); if (!$("start").open) $("start").showModal(); }) : callHere());
+$("way-here").onclick = () => { $("start").close(); callHere(); };
+$("way-phone").onclick = () => { $("start").close(); openRinger(); };
+const callHere = async () => {
   if (live && !live.closed) return;
   live = new LiveCall();
   try { await live.start(); } catch (err) { console.error(err); live.result = {}; live.cleanup(); show("home"); toast(t.lost); }
@@ -560,7 +580,7 @@ $("setup").onclose = () => {
 };
 $("wipe").onclick = async () => {
   wipes++; clearTimeout(ringTimer);
-  await keepsake.drop().catch(() => {}); ["me", "calls", "pending", "rings"].forEach((k) => localStorage.removeItem("pm2." + k));
+  await keepsake.drop().catch(() => {}); ["me", "calls", "pending", "rings", "met"].forEach((k) => localStorage.removeItem("pm2." + k));
   recording = null; calls = []; me = { ...NEW, language: me.language };
   $("setup").close(); paintWords(); toast(t.wiped);
 };
@@ -590,11 +610,15 @@ $("rec-stop").onclick = async () => {
 $("keep-play").onclick = () => playRecording();
 $("keep-delete").onclick = async () => { await keepsake.drop(); recording = null; if (!me.reasonTyped) me.reason = ""; store.set("me", me); paintHome(); };
 
-$("ring").onclick = () => { $("ring-status").textContent = ""; $("ring-code").value ||= store.get("code", ""); $("ringer").showModal(); };
+function openRinger() {       // the code is asked for only when the link did not bring it
+  $("ring-status").textContent = ""; $("ring-code").value ||= store.get("code", ""); $("ring-code-field").hidden = !!$("ring-code").value;
+  $("ring-now").disabled = false; if (!$("ringer").open) $("ringer").showModal(); $("ring-number").focus();
+}
+$("ring").onclick = () => begin(() => { if ($("start").open) $("start").close(); openRinger(); });
 $("ring-cancel").onclick = () => $("ringer").close();
 $("ring-form").onsubmit = async (e) => {
   e.preventDefault();
-  $("ring-status").textContent = "…";
+  $("ring-status").textContent = "…"; $("ring-now").disabled = true;
   try {
     const code = $("ring-code").value.trim(), res = await post("/api/ring", { number: $("ring-number").value, code, language: me.language, profile: profile() });
     const body = await res.json();
@@ -602,8 +626,11 @@ $("ring-form").onsubmit = async (e) => {
       store.set("code", code); store.set("rings", [...store.get("rings", []), { attempt: body.attempt, at: Date.now() }]);
       clearTimeout(ringTimer); ringTimer = setTimeout(collectRings, 45e3);
     }
+    if (res.status === 403) $("ring-code-field").hidden = false;
     $("ring-status").textContent = res.ok ? t.ringing : body.error || t.lost;
+    if (res.ok) return setTimeout(() => { $("ring-now").disabled = false; }, 20e3);       // one tap, one call
   } catch { $("ring-status").textContent = t.lost; }
+  $("ring-now").disabled = false;
 };
 
 // ------------------------------------------------------------------ the introduction: four scenes, under fifteen seconds

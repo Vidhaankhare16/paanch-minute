@@ -192,6 +192,25 @@
   </form>
 </dialog>
 
+<dialog id="start" aria-labelledby="start-title">
+  <form id="start-form">
+    <h2 id="start-title" data-t="startTitle">Before Asha calls</h2>
+    <p data-t="startText">A few words, so she knows who she is talking to. Leave out anything you like.</p>
+    <label class="field"><span data-t="name">What should Asha call you?</span><input id="start-name" maxlength="40" autocomplete="given-name"></label>
+    <label class="field"><span data-t="language">Asha speaks</span><select id="start-language"></select></label>
+    <label class="field"><span data-t="quitting">I am quitting</span><select id="start-habit"><option value="cigarettes" data-t="cig">Cigarettes</option><option value="bidi" data-t="bidi">Bidi</option><option value="gutkha" data-t="gutkha">Gutkha</option></select></label>
+    <label class="field"><span data-t="whyFor">Who or what are you quitting for?</span><input id="start-why" maxlength="240" autocomplete="off"></label>
+    <div class="row"><button class="button" data-t="nextIntro">Next</button><button class="quiet close" type="button" data-t="cancel">Cancel</button></div>
+  </form>
+  <div id="ways" hidden>
+    <h2 data-t="waysTitle">How would you like to talk?</h2>
+    <p data-t="waysText">It is the same Asha either way.</p>
+    <button id="way-phone" class="way" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3c.9 0 1.5.5 1.8 1.4l.8 2.6c.2.8 0 1.4-.6 1.9L7 10.3a13 13 0 0 0 6.7 6.7l1.4-1.6c.5-.6 1.1-.8 1.9-.6l2.6.8c.9.3 1.4.9 1.4 1.8 0 2-1.6 3.6-3.6 3.6C9.9 21 3 14.100 3 6.600 3 4.600 4.600 3 6.600 3z"/></svg><span><b data-t="wayPhone">Call my phone</b><span data-t="wayPhoneText">Enter your number and she rings you.</span></span></button>
+    <button id="way-here" class="way" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-5a3.500 3.500 0 0 0-7 0v5A3.500 3.500 0 0 0 12 15zm6-3.500a6 6 0 0 1-12 0M12 17.500V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span><b data-t="wayHere">Talk here in the browser</b><span data-t="wayHereText">Uses your microphone and shows each exercise on screen.</span></span></button>
+    <div class="row"><button class="quiet close" type="button" data-t="cancel">Cancel</button></div>
+  </div>
+</dialog>
+
 <dialog id="intro" aria-labelledby="intro-title">
   <div class="intro-stage" id="intro-stage" aria-hidden="true">
     <canvas id="intro-sea"></canvas>
@@ -218,11 +237,11 @@
 <dialog id="ringer">
   <form id="ring-form">
     <h2 data-t="ringTitle">Ring my phone</h2>
-    <p data-t="ringHelp">Asha will call you from +91 79658 65126, already knowing what you told her here. Each call costs us money, so it needs the access code from our hackathon submission. Use it only for your own phone.</p>
-    <label class="field"><span data-t="mobile">Your mobile number</span><input id="ring-number" inputmode="tel" autocomplete="tel-national" required maxlength="16"></label>
-    <label class="field"><span data-t="code">Access code</span><input id="ring-code" autocomplete="off" required maxlength="60"></label>
+    <p data-t="ringHelp">Asha will call you from +91 79658 65126, already knowing what you told her here. Use it only for your own phone.</p>
+    <label class="field"><span data-t="mobile">Your mobile number (India)</span><input id="ring-number" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="16"></label>
+    <label class="field" id="ring-code-field"><span data-t="code">Access code, from our hackathon submission</span><input id="ring-code" autocomplete="off" required maxlength="60"></label>
     <p id="ring-status" role="status"></p>
-    <div class="row"><button class="button" data-t="ringNow">Ring now</button><button id="ring-cancel" class="quiet" type="button" data-t="cancel">Cancel</button></div>
+    <div class="row"><button id="ring-now" class="button" data-t="ringNow">Ring now</button><button id="ring-cancel" class="quiet" type="button" data-t="cancel">Cancel</button></div>
   </form>
 </dialog>
 

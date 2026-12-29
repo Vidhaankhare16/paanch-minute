@@ -218,6 +218,9 @@ fieldset { border: 0; padding: 0; margin-bottom: 1.25rem; } legend { font-weight
 .chips input { position: absolute; opacity: 0; width: 1px; height: 1px; } .chips label:has(:focus-visible) { outline: 3px solid var(--deep); outline-offset: 2px; }
 .check { display: flex; gap: 0.7rem; align-items: flex-start; margin-bottom: 1.1rem; } .check input { width: 21px; height: 21px; accent-color: var(--deep); flex: none; margin-top: 0.15rem; }
 dialog .small { margin-bottom: 1.25rem; }
+.way { display: flex; gap: 1rem; align-items: center; width: 100%; padding: 1rem 1.15rem; margin-bottom: 0.75rem; border: 2px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink); text-align: left; transition: border-color 0.15s, background 0.15s; }
+.way:hover { border-color: var(--deep); background: var(--mist); } .way svg { width: 30px; flex: none; fill: currentColor; color: var(--deep); } .way b { display: block; font-size: 1.125rem; font-weight: 600; } .way span span { color: var(--soft); }
+#way-phone { background: var(--you); border-color: var(--you); color: #2b1206; } #way-phone:hover { background: #f08a50; border-color: #f08a50; } #way-phone svg, #way-phone span span { color: inherit; } #ring-status:not(:empty) { font-weight: 550; margin-bottom: 1rem; }
 #rec-sea { width: 100%; height: 130px; border-radius: 14px; background: var(--mist); display: block; } #rec-time { font-size: 1.5rem; font-variant-numeric: tabular-nums; margin: 0.6rem 0 1rem; }
 #toast { position: fixed; left: 50%; bottom: 2rem; transform: translate(-50%, 200%); background: var(--ink); color: #fff; padding: 0.8rem 1.25rem; border-radius: 14px; width: max-content; max-width: calc(100% - 2rem); transition: transform 0.25s, visibility 0.25s; visibility: hidden; z-index: 10; }
 #toast.on { transform: translate(-50%, 0); visibility: visible; }
