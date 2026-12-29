@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import unicodedata
 import time
 from urllib.parse import urlparse
 
@@ -45,7 +46,7 @@ def tidy(profile) -> dict:
     text = lambda key, n: str(p.get(key) or "").replace("\n", " ").strip()[:n]
     triggers = p.get("triggers") if isinstance(p.get("triggers"), list) else []
     return {
-        "name": re.sub(r"[^\w .'-]", "", text("name", 40)),
+        "name": "".join(c for c in text("name", 40) if unicodedata.category(c)[0] in "LMN" or c in " .'-\u200c\u200d"),      # \w would drop the vowel signs of मीरा
         "habit": text("habit", 40),
         "reason": text("reason", 240),
         "triggers": [str(t)[:40] for t in triggers[:8]],

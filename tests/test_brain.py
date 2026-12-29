@@ -9,7 +9,7 @@ from app.brain import (hello, _EMERGENCY, _SELF_HARM, BACKCHANNEL, before_line, 
                        new_words, next_step, pick, PACE_WORDS, made_up)
 from app import memory, sarvam
 from app.fun import JOKES, STORIES
-from app.brain import CHOICES, FORM, MOST_REPS, Step, choices, goal_for, reply, repace, understand
+from app.brain import CHOICES, FORM, MOST_REPS, Step, choices, goal_for, reply, repace, stakes, understand
 from app.main import tidy
 from app.lines import ACTIVITIES, DEFAULT_LANGUAGE, LANGUAGES, LINES
 
@@ -85,7 +85,7 @@ def test_she_does_not_greet_with_a_life_she_made_up(monkeypatch):
         raise AssertionError("nothing to remember, so no model")
     monkeypatch.setattr(sarvam, "chat", chat)
     said = asyncio.run(hello({"name": "Arjun", "calls": 1, "best": "chair_squats"}, "en-IN"))
-    assert "Arjun" in said and said.endswith(LINES["en-IN"]["where"])
+    assert "Arjun" in said and said.endswith(LINES["en-IN"]["how"])
 
 
 @pytest.mark.parametrize("text, facts, wrong", [
@@ -183,6 +183,7 @@ def test_a_whole_call_can_be_tapped():
     def tap(key):
         assert key in choices(s, s.step), (key, s.step)
         return turn(s, **CHOICES[key])
+    assert tap("craving").name == "ask_place"
     assert tap("home").name == "suggest"
     assert tap("yes").name == "ask_health"
     assert tap("healthy").then == "exercise"
@@ -227,10 +228,9 @@ def test_the_opening_is_never_an_interrogation():
     assert names == ["ask_place", "suggest", "suggest"]
 
 
-def test_answering_the_greeting_leads_straight_to_an_offer():
-    """The greeting asks where they are, so the first reply already offers something to do."""
+def test_the_greeting_asks_how_they_are_and_saying_where_leads_straight_to_an_offer():
     for code in LANGUAGES:
-        assert LINES[code]["greet"].endswith(LINES[code]["where"]) and LINES[code]["greet_back"].endswith(LINES[code]["where"])
+        assert LINES[code]["greet"].endswith(LINES[code]["how"]) and LINES[code]["greet_back"].endswith(LINES[code]["how"])
     s = State()
     assert turn(s, place="home", feeling="strong").name == "suggest" and ACTIVITIES[s.activity]["body"]
 
@@ -342,7 +342,45 @@ def test_the_greeting_uses_what_she_remembers_and_ends_with_the_question(monkeyp
         return "Hi Meera, it's Asha. I hope Anu's exams went well. How are you?"
     monkeypatch.setattr(sarvam, "chat", model)
     said = asyncio.run(hello({"name": "Meera", "calls": 2, "notes": ["Daughter Anu has exams"]}, "en-IN"))
-    assert said == "Hi Meera, it's Asha. I hope Anu's exams went well. Where are you right now?"
+    assert said == "Hi Meera, it's Asha. I hope Anu's exams went well. How are you doing today?"
+
+
+def test_a_first_greeting_is_a_plain_hello_without_their_reason(monkeypatch):
+    async def model(*_, **__):
+        raise AssertionError("no model needed")
+    monkeypatch.setattr(sarvam, "chat", model)
+    said = asyncio.run(hello({"name": "Meera", "reason": "my family", "notes": ["Works nights"]}, "en-IN"))
+    assert said == "Hi Meera, I'm Asha, your AI companion. How are you doing today?"
+    assert "family" not in asyncio.run(hello({"name": "Meera", "reason": "my family", "calls": 2}, "en-IN"))
+
+
+def test_saying_i_am_fine_to_the_greeting_does_not_pass_the_health_check():
+    s = State()
+    assert turn(s, health="fine", answer="yes").name == "ask_place" and s.health is None
+    assert turn(s, place="home").name == "suggest" and turn(s, answer="yes").name == "ask_health"
+
+
+def test_what_the_craving_would_cost_is_said_once_and_not_after_a_slip(monkeypatch):
+    async def model(*_, **__):
+        return "Shall we do eight slow squats?"
+    monkeypatch.setattr(sarvam, "chat", model)
+    offer = Step("suggest", GOALS["suggest"])
+    said = lambda s: asyncio.run(reply(offer, s, {}, "en-IN", []))
+    s = State(reason="my family", stakes="It sets back your goal.", place="home", activity="chair_squats")
+    assert said(s) == "It sets back your goal. Shall we do eight slow squats?" and said(s) == "Shall we do eight slow squats?"
+    assert "sets back" not in said(State(stakes="It sets back your goal.", slipped=True, activity="chair_squats"))
+
+
+def test_a_poor_line_about_their_goal_is_not_said(monkeypatch):
+    for text, kept in (("Giving in now sets back your goal of quitting for your family.", True), ("I remember you are doing this for your family.", False), ("Why give in now, when your family needs you?", False), ("-", False)):
+        async def model(*_, **__):
+            return text
+        monkeypatch.setattr(sarvam, "chat", model)
+        assert bool(asyncio.run(stakes("my family", "en-IN"))) is kept
+
+
+def test_names_keep_their_vowel_signs():
+    assert tidy({"name": "मीरा"})["name"] == "मीरा" and tidy({"name": "A<b>rjun;"})["name"] == "Abrjun"
 
 
 def test_the_greeting_never_waits_for_a_slow_model(monkeypatch):

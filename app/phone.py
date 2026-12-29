@@ -1,4 +1,5 @@
 """Ring a real phone through Sarvam Voice Agents (Instant Outbound), and read back how the call went."""
+import asyncio
 import hmac
 import re
 import time
@@ -39,7 +40,7 @@ def _allow(key: str, limit: int) -> bool:
     return len(calls) < limit
 
 
-def about(profile: dict) -> str:
+def about(profile: dict, stakes: str = "") -> str:
     """One line of context, so Asha starts the phone call already knowing the caller."""
     facts = [f"Quitting {profile.get('habit') or 'tobacco'}."]
     if profile.get("name"):
@@ -60,6 +61,10 @@ def about(profile: dict) -> str:
         facts.append("Health: already answered, they have none of the six problems. Do not ask the health question again.")
     if profile.get("notes"):
         facts.append("Remembered from earlier calls: " + " ".join(f"{n}." for n in profile["notes"]))
+    facts.append("This call: the greeting asked how they are, not where they are. Answer what they say like a friend, in one short sentence, then ask where they are. "
+                 "Never say \"I remember\" or \"you are doing this for\" about why they are quitting.")
+    if stakes:
+        facts.append(f'Once, right before you first offer an exercise, say this, in the language of the call: "{stakes}"')
     return " ".join(facts)
 
 
@@ -74,14 +79,15 @@ async def ring(number: str, code: str, profile: dict, language: str) -> str:
         raise RingError(422, "Enter a 10-digit Indian mobile number.")
     if not _allow(to, PER_NUMBER) or not _allow("all", PER_DAY):
         raise RingError(429, "That is enough calls for today. The call in the browser still works.")
+    greeting, stakes = await asyncio.gather(brain.hello(profile, language), brain.stakes(profile["reason"], language) if profile.get("reason") else asyncio.sleep(0, ""))
     body = {
         "app_config": {
             "app_id": PHONE["agent"],
             "app_version": int(PHONE["version"]),
             "app_type": "agent",
             "connection_config": {"connection_id": PHONE["connection"], "agent_phone_number": PHONE["from"]},
-            "agent_variables": {"about_caller": about(profile)},
-            "app_overrides": {"initial_language_name": LANGUAGES[language][0], "initial_bot_message": await brain.hello(profile, language)},
+            "agent_variables": {"about_caller": about(profile, stakes)},
+            "app_overrides": {"initial_language_name": LANGUAGES[language][0], "initial_bot_message": greeting},
         },
         "user_config": {"user_phone_number": to},
     }

@@ -123,6 +123,9 @@ class Call:
 
     # ------------------------------------------------------------ plumbing
 
+    async def prepare(self):
+        self.state.stakes = await brain.stakes(self.state.reason, self.lang)
+
     def spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
@@ -614,6 +617,8 @@ class Call:
             self.spawn(self.listen())
             self.spawn(sarvam.wake())
             self.spawn(warm(self.lang))
+            if self.state.reason:
+                self.spawn(self.prepare())
             self.turn = self.spawn(self.say(greeting))
             await self.emit("choices", ids=brain.choices(self.state, "greet"))
             self.spawn(self.watch_silence())

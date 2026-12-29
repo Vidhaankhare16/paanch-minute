@@ -42,6 +42,9 @@ def test_one_number_is_not_called_all_day(monkeypatch):
     async def hello(profile, language):
         return f"greeting for {language}"
     monkeypatch.setattr(phone.brain, "hello", hello)
+    async def stakes(reason, language):
+        return f"It sets back {reason}"
+    monkeypatch.setattr(phone.brain, "stakes", stakes)
     phone._calls.clear()
     for _ in range(phone.PER_NUMBER):
         assert asyncio.run(phone.ring("9876543210", "right", {"reason": "my daughter", "notes": ["Works at a bank"], "health": "fine"}, "ta-IN")) == "a1"
@@ -50,7 +53,7 @@ def test_one_number_is_not_called_all_day(monkeypatch):
     assert error.value.status == 429 and len(sent) == phone.PER_NUMBER
     assert sent[0]["user_config"]["user_phone_number"] == "+919876543210"
     about = sent[0]["app_config"]["agent_variables"]["about_caller"]
-    assert "my daughter" in about and "Works at a bank" in about and "Do not ask the health question again" in about
+    assert "It sets back my daughter" in about and "my daughter" in about and "Works at a bank" in about and "Do not ask the health question again" in about
     assert sent[0]["app_config"]["app_overrides"]["initial_bot_message"] == "greeting for ta-IN"
 
 

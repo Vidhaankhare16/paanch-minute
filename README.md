@@ -53,7 +53,7 @@ That is from a real test call on the live site, slightly shortened.
 - **She builds you up.** If the craving eases after a full set, she may offer one more round. Finish eight squats today and she suggests ten next time, up to twelve. If a set felt hard, she brings it down.
 - **She plays your own voice back to you.** On a good day, you or your child record why you are quitting. When the craving loosens, you hear it.
 - **You leave with one small plan** for the next time that trigger comes.
-- **She remembers.** "Hello Meera, it's Asha. I remember you have an exam on Friday." Your reason, what helped, your plan and your health answer carry over between calls, in the browser and on the phone, so she never starts from scratch. You can see every note and remove it.
+- **She remembers.** "Hi Meera, it's Asha. All the best for your exam on Friday. How are you doing today?" Your reason, what helped, your plan and your health answer carry over between calls, in the browser and on the phone, so she never starts from scratch. You can see every note and remove it.
 - **Ask for a joke or a story and you get one.** Then she asks whether you feel like moving.
 
 ## Why these exercises

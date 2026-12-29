@@ -24,6 +24,8 @@ VOICE = {"hi-IN": "rahul_hi_conversational", "en-IN": "dev_en_conversational", "
          "bn-IN": "arnab_bn_conversation", "mr-IN": "nilesh_mr_conversation", "gu-IN": "bhavik_gu_conversation", "kn-IN": "chetan_kn_conversation"}
 # Caller lines, answered in order. "@move:text" is said during the exercise, "@over:text" while Asha is talking.
 SCENARIOS = {
+    "friend": ("en-IN", {"name": "Meera", "reason": "my family"}, ["I'm fine, how are you?", "I'm at home. I just had lunch and I really want a cigarette.", "Okay, let's do it", "No, nothing like that"]),
+    "friend_hindi": ("hi-IN", {"name": "मीरा", "reason": "अपने परिवार के लिए", "calls": 1, "health": "fine", "notes": ["Sister's wedding is in January"]}, ["बस ठीक हूँ, थोड़ा थका हुआ हूँ, सिगरेट का मन कर रहा है", "घर पर हूँ", "हाँ, चलो"]),
     "english": ("en-IN", {}, ["I just had lunch and I really want a cigarette, it's quite strong", "I'm at home", "Yes, let's try it", "No, nothing like that",
                               "@move:Wait, should my knees go past my toes?", "Yes, let's carry on", "It's a bit better, actually", "My daughter, she asked me to stop",
                               "I'll take a walk after lunch", "I'm good now, thank you, bye"]),
